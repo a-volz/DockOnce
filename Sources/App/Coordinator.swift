@@ -141,6 +141,104 @@ struct EditorID: Identifiable {
         }
         return v
     }
+    private var dragGrants: [UUID: FinderGrant] = [:]
+    private var requestingDragAccess = false
+    weak var sharesWindow: NSWindow?
+
+    private func requestDragAccess(_ share: Share, root: URL) async {
+        defer { requestingDragAccess = false }
+        let id = share.id
+        guard !stopped, let window = sharesWindow, window.isVisible, window.attachedSheet == nil,
+            dragURL(id) == root, dragGrants[id] == nil else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = root
+        panel.prompt = String(localized: "Zugriff erlauben")
+        panel.message = root.lastPathComponent + "\n" + String(localized: "Erlaube den Lesezugriff und ziehe die Freigabe dann erneut in den Finder.")
+        guard await panel.beginSheetModal(for: window) == .OK, let url = panel.url else { return }
+        guard Self.matchesRoot(url, root) else {
+            problem = String(localized: "Bitte die verbundene Freigabe selbst auswählen.")
+            return
+        }
+        let data = await Task.detached { try? FinderGrant.bookmark(url) }.value
+        guard let item = lookup(id), item.target == share.target, item.account == share.account,
+            dragURL(id) == root else { return }
+        dragGrants[id] = FinderGrant(url, scoped: false)
+        guard let data else {
+            problem = String(localized: "Der Finder-Zugriff gilt nur für diese Sitzung.")
+            return
+        }
+        saveBookmark(data, for: id)
+    }
+
+    func saveBookmark(_ data: Data, for id: UUID) {
+        var change = config
+        if change.finderBookmarks == nil { change.finderBookmarks = [:] }
+        change.finderBookmarks?[id] = data
+        _ = apply(change)
+    }
+
+    struct Restore: Equatable {
+        let id: UUID
+        let root: URL
+        let data: Data
+    }
+
+    var restoreRequests: [Restore] {
+        items.compactMap { s in
+            guard let data = config.finderBookmarks?[s.id], stage(s) == .online,
+                let disk = mounted(s) else { return nil }
+            return Restore(id: s.id, root: disk.url, data: data)
+        }
+    }
+
+    func restoreAccess() async {
+        for request in restoreRequests {
+            let id = request.id
+            guard !Task.isCancelled, !stopped else { return }
+            guard dragGrants[id] == nil else { continue }
+            let grant = await Task.detached(priority: .utility) {
+                FinderGrant.resolve(request.data, root: request.root)
+            }.value
+            guard !Task.isCancelled, !stopped, dragGrants[id] == nil,
+                config.finderBookmarks?[id] == request.data, dragURL(id) == request.root,
+                let grant else { continue }
+            dragGrants[id] = grant
+            if let refreshed = grant.renewed { saveBookmark(refreshed, for: id) }
+        }
+    }
+
+    func closeFinderAccess() {
+        dragGrants = [:]
+    }
+
+    func hasAccess(_ id: UUID) -> Bool { dragGrants[id] != nil }
+
+    func authorizedDragURL(_ id: UUID) -> URL? {
+        guard let root = dragURL(id), let share = lookup(id) else { return nil }
+        if let url = dragGrants[id]?.url, Self.matchesRoot(url, root) { return url }
+        guard !requestingDragAccess, sharesWindow != nil else { return nil }
+        requestingDragAccess = true
+        // End table tracking before presenting the user-selected directory sheet.
+        Task { await requestDragAccess(share, root: root) }
+        return nil
+    }
+
+    static func matchesRoot(_ url: URL, _ root: URL) -> Bool {
+        url.isFileURL && url.standardizedFileURL.path == root.standardizedFileURL.path
+    }
+
+    func dragURL(_ id: UUID) -> URL? {
+        // Recheck the kernel mount table (MNT_NOWAIT) only at drag start.
+        // Never export an SMB address or a path now occupied by another share.
+        guard let share = lookup(id), stage(share) == .online, let volume = mounted(share),
+            volume.path.hasPrefix("/"), volume.path != "/", snapshot().contains(volume)
+        else { return nil }
+        return volume.url
+    }
     static func sameUser(_ a: String, _ b: String) -> Bool {
         a.replacingOccurrences(of: ";", with: "\\").lowercased()
             == b.replacingOccurrences(of: ";", with: "\\").lowercased()
@@ -224,6 +322,7 @@ struct EditorID: Identifiable {
     }
     func stop() {
         stopped = true
+        closeFinderAccess()
         network.cancel()
         retryTimer?.cancel()
         pathChange?.cancel()
@@ -283,18 +382,35 @@ struct EditorID: Identifiable {
             updater.checkForUpdates(nil)
         }
     }
-    @discardableResult private func apply(_ value: Config) -> Bool {
+    @discardableResult private func apply(_ proposed: Config) -> Bool {
+        var value = proposed
+        let invalid = Set(config.items.compactMap { old -> UUID? in
+            guard let new = value.items.first(where: { $0.id == old.id }),
+                new.target == old.target, new.account == old.account else { return old.id }
+            return nil
+        })
+        for id in invalid { value.finderBookmarks?[id] = nil }
         guard !readOnly else { return false }
         if config == value { return true }
         do {
             try store.write(value)
             config = value
+            for id in invalid { dragGrants[id] = nil }
             return true
         } catch {
             problem = Issue.configuration.message
             return false
         }
     }
+    private func updateVolumes(_ result: [Volume]) {
+        guard volumes != result else { return }
+        volumes = result
+        dragGrants = dragGrants.filter { id, grant in
+            guard let share = lookup(id), let disk = mounted(share) else { return false }
+            return Self.matchesRoot(grant.url, disk.url)
+        }
+    }
+
     func refresh(resume: Bool = false) {
         guard !stopped else { return }
         resumeAfterScan = resumeAfterScan || resume
@@ -306,7 +422,7 @@ struct EditorID: Identifiable {
         Task {
             let result = await scan()
             guard !stopped else { return }
-            if volumes != result { volumes = result }
+            updateVolumes(result)
             let wake = resumeAfterScan
             resumeAfterScan = false
             scanning = false
@@ -537,7 +653,7 @@ struct EditorID: Identifiable {
                     return
                 }
                 active[id] = nil
-                volumes = actual
+                updateVolumes(actual)
                 guard let current = lookup(id) else {
                     pump()
                     return
@@ -751,5 +867,34 @@ struct EditorID: Identifiable {
                 window(s)
             }
         }
+    }
+}
+
+
+// Retain a resolved security scope only while the shares window is in use.
+private final class FinderGrant: Sendable {
+    let url: URL
+    let scoped: Bool
+    let renewed: Data?
+    init(_ url: URL, scoped: Bool, renewed: Data? = nil) {
+        self.url = url
+        self.scoped = scoped
+        self.renewed = renewed
+    }
+    deinit { if scoped { url.stopAccessingSecurityScopedResource() } }
+
+    static func bookmark(_ url: URL) throws -> Data {
+        try url.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
+            includingResourceValuesForKeys: nil, relativeTo: nil)
+    }
+
+    static func resolve(_ data: Data, root: URL) -> FinderGrant? {
+        var stale = false
+        guard let url = try? URL(resolvingBookmarkData: data,
+            options: [.withSecurityScope, .withoutUI, .withoutMounting],
+            relativeTo: nil, bookmarkDataIsStale: &stale),
+            url.isFileURL, url.standardizedFileURL.path == root.standardizedFileURL.path,
+            url.startAccessingSecurityScopedResource() else { return nil }
+        return FinderGrant(url, scoped: true, renewed: stale ? try? bookmark(url) : nil)
     }
 }

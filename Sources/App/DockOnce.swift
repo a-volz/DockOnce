@@ -180,7 +180,10 @@ private struct GearSurface: ViewModifier {
 @MainActor final class Lifecycle: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         guard let win = notification.object as? NSWindow else { return }
-        if win === panel { panel = nil }
+        if win === panel {
+            model.closeFinderAccess()
+            panel = nil
+        }
         if win === settingsPanel {
             model.discovery.endRecheck()
             settingsPanel = nil
@@ -281,6 +284,7 @@ private struct GearSurface: ViewModifier {
             win.toolbar = bar
             win.setFrameAutosaveName("DockOncePreferences")
             win.center()
+            model.sharesWindow = win
             panel = win
         }
         model.login = SMAppService.mainApp.status
@@ -372,6 +376,7 @@ struct SharesView: View {
                 _ in
                 model.login = SMAppService.mainApp.status
             }
+            .task(id: model.restoreRequests) { await model.restoreAccess() }
             .sheet(item: $model.editor) { item in
                 Editor(model: model, original: item.share)
             }
@@ -425,7 +430,7 @@ struct SharesView: View {
                             ShareSidebar.Row(
                                 id: share.id, name: share.label, host: share.target.host,
                                 symbol: model.statusIcon(share), connected: model.stage(share) == .online)
-                        }, selection: selected.id
+                        }, selection: selected.id, dragURL: model.authorizedDragURL
                     ) { model.selection = $0 }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     Divider()

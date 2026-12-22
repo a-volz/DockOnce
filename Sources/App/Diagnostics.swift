@@ -1,4 +1,5 @@
 #if DEBUG
+    import AppKit
     import Foundation
     import Network
     import dnssd
@@ -138,9 +139,58 @@
             guard multi.lookup(source.id) == source, multi.lookup(removedID) == nil,
                 multi.lookup(replacement.id) == replacement, try store.read().items.count == 3
             else { throw Issue.configuration }
-            let sidebar = Coordinator(store: Store(temp.appending(path: "sidebar.json")), snapshot: { [] })
+            let folder = temp.appending(path: "Team #1", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            guard Coordinator.matchesRoot(folder, folder), !Coordinator.matchesRoot(temp, folder),
+                !Coordinator.matchesRoot(source.target.url, folder) else { throw Issue.configuration }
+            let disk = Volume(path: folder.path, target: source.target, user: nil)
+            let sidebar = Coordinator(store: Store(temp.appending(path: "sidebar.json")), snapshot: { [disk] })
             sidebar.config.items = [source] + additional
             guard sidebar.selection == source.id else { throw Issue.configuration }
+            sidebar.volumes = [disk]
+            guard sidebar.dragURL(source.id) == nil else { throw Issue.configuration }
+            sidebar.state[source.id] = .online
+            guard sidebar.dragURL(source.id) == disk.url, disk.url.isFileURL else { throw Issue.configuration }
+            let dragSource = ShareSidebar.DataSource()
+            dragSource.rows = [.init(id: source.id, name: source.label, host: source.target.host,
+                                     symbol: "checkmark.circle.fill", connected: true)]
+            dragSource.dragURL = sidebar.authorizedDragURL
+            let table = NSTableView()
+            guard dragSource.tableView(table, pasteboardWriterForRow: 0) == nil else { throw Issue.configuration }
+            let savedGrant = try folder.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
+                includingResourceValuesForKeys: nil, relativeTo: nil)
+            sidebar.saveBookmark(savedGrant, for: source.id)
+            await sidebar.restoreAccess()
+            let board = NSPasteboard.withUniqueName()
+            defer { board.releaseGlobally() }
+            guard let writer = dragSource.tableView(table, pasteboardWriterForRow: 0),
+                board.writeObjects([writer]),
+                let raw = board.string(forType: .fileURL), let received = URL(string: raw),
+                received.isFileURL, received.hasDirectoryPath, received.path == disk.path,
+                received.user == nil, received.password == nil
+            else { throw Issue.configuration }
+            print("PASS local pasteboard: mounted directory URL including spaces and #")
+            sidebar.closeFinderAccess()
+            let restoredStore = Store(temp.appending(path: "sidebar.json"))
+            let restored = Coordinator(store: restoredStore, snapshot: { [disk] })
+            restored.config = try restoredStore.read()
+            restored.volumes = [disk]
+            restored.state[source.id] = .online
+            await restored.restoreAccess()
+            guard restored.hasAccess(source.id),
+                restored.authorizedDragURL(source.id)?.path == disk.path else { throw Issue.configuration }
+            restored.closeFinderAccess()
+            guard !restored.hasAccess(source.id) else { throw Issue.configuration }
+            restored.remove(source, delete: false)
+            guard try restoredStore.read().finderBookmarks?[source.id] == nil else { throw Issue.configuration }
+            restored.stop()
+            print("PASS read-only Finder bookmark save, reload, access release and deletion")
+            sidebar.volumes = [Volume(path: disk.path, target: additional[1].target, user: nil)]
+            sidebar.state[additional[1].id] = .online
+            guard sidebar.dragURL(additional[1].id) == nil else { throw Issue.configuration }
+            sidebar.volumes = []
+            sidebar.state = [:]
+            print("PASS local drag URL, disconnected and replaced mounts")
             sidebar.selection = additional[1].id
             sidebar.selection = nil
             sidebar.selection = UUID()

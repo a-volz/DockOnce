@@ -13,6 +13,7 @@ struct ShareSidebar: NSViewRepresentable {
 
     let rows: [Row]
     let selection: UUID
+    let dragURL: (UUID) -> URL?
     let select: (UUID) -> Void
 
     func makeCoordinator() -> DataSource { DataSource() }
@@ -20,6 +21,7 @@ struct ShareSidebar: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
         scroll.drawsBackground = false
         let table = NSTableView()
         table.headerView = nil
@@ -28,6 +30,8 @@ struct ShareSidebar: NSViewRepresentable {
         table.rowHeight = 45
         table.allowsEmptySelection = false
         table.allowsMultipleSelection = false
+        table.setDraggingSourceOperationMask([.copy, .link, .generic], forLocal: false)
+        table.setDraggingSourceOperationMask([], forLocal: true)
         table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("Share"))
         column.resizingMask = .autoresizingMask
@@ -41,6 +45,7 @@ struct ShareSidebar: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let table = scroll.documentView as? NSTableView else { return }
         let source = context.coordinator
+        source.dragURL = dragURL
         source.select = nil
         defer { source.select = select }
         if source.rows != rows {
@@ -55,9 +60,17 @@ struct ShareSidebar: NSViewRepresentable {
 
     @MainActor final class DataSource: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         var rows: [Row] = []
+        var dragURL: ((UUID) -> URL?)?
         var select: ((UUID) -> Void)?
 
         func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
+
+        func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> (any NSPasteboardWriting)? {
+            guard rows.indices.contains(row), rows[row].connected,
+                let url = dragURL?(rows[row].id), url.isFileURL
+            else { return nil }
+            return url as NSURL
+        }
 
         func tableViewSelectionDidChange(_ notification: Notification) {
             guard let table = notification.object as? NSTableView,
@@ -73,6 +86,7 @@ struct ShareSidebar: NSViewRepresentable {
                 ?? Cell(frame: .zero)
             cell.identifier = column.identifier
             let item = rows[row]
+            cell.toolTip = item.connected ? String(localized: "In die Finder-Favoriten ziehen") : nil
             cell.name.stringValue = item.name
             cell.host.stringValue = item.host
             cell.icon.image = NSImage(systemSymbolName: item.symbol, accessibilityDescription: nil)

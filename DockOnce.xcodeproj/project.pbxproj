@@ -387,8 +387,8 @@
         "LD_RUNPATH_SEARCH_PATHS": "$(inherited) @executable_path/../Frameworks",
         "HEADER_SEARCH_PATHS": "$(PROJECT_DIR)/Vendor/MacSMBHeaders",
         "LIBRARY_SEARCH_PATHS": "$(PROJECT_DIR)/Vendor",
-        "MARKETING_VERSION": "1.0.4",
-        "CURRENT_PROJECT_VERSION": "14",
+        "MARKETING_VERSION": "1.0.5",
+        "CURRENT_PROJECT_VERSION": "30",
         "CLANG_ENABLE_OBJC_ARC": "YES",
         "SWIFT_OBJC_BRIDGING_HEADER": "Sources/Native/Shares.h"
       }
@@ -408,8 +408,8 @@
         "LD_RUNPATH_SEARCH_PATHS": "$(inherited) @executable_path/../Frameworks",
         "HEADER_SEARCH_PATHS": "$(PROJECT_DIR)/Vendor/MacSMBHeaders",
         "LIBRARY_SEARCH_PATHS": "$(PROJECT_DIR)/Vendor",
-        "MARKETING_VERSION": "1.0.4",
-        "CURRENT_PROJECT_VERSION": "14",
+        "MARKETING_VERSION": "1.0.5",
+        "CURRENT_PROJECT_VERSION": "30",
         "CLANG_ENABLE_OBJC_ARC": "YES",
         "SWIFT_OBJC_BRIDGING_HEADER": "Sources/Native/Shares.h"
       }

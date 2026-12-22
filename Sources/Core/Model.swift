@@ -118,6 +118,7 @@ struct Share: Identifiable, Codable, Equatable, Sendable {
     }
 }
 struct Config: Codable, Equatable, Sendable {
+    var finderBookmarks: [UUID: Data]?
     var version = 1
     var retained: [UUID: String]?
     var items: [Share] = []

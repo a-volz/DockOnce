@@ -1,6 +1,91 @@
 {
   "sourceLanguage": "de",
   "strings": {
+    "In die Finder-Favoriten ziehen": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In die Finder-Favoriten ziehen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag to Favorites in Finder"
+          }
+        }
+      }
+    },
+    "Zugriff erlauben": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zugriff erlauben"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow Access"
+          }
+        }
+      }
+    },
+    "Der Finder-Zugriff gilt nur für diese Sitzung.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Finder-Zugriff gilt nur für diese Sitzung."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finder access is available only for this session."
+          }
+        }
+      }
+    },
+    "Bitte die verbundene Freigabe selbst auswählen.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bitte die verbundene Freigabe selbst auswählen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select the root of the connected share."
+          }
+        }
+      }
+    },
+    "Erlaube den Lesezugriff und ziehe die Freigabe dann erneut in den Finder.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erlaube den Lesezugriff und ziehe die Freigabe dann erneut in den Finder."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow read access, then drag the share to Finder again."
+          }
+        }
+      }
+    },
     "Getrennt": {
       "extractionState": "manual",
       "localizations": {

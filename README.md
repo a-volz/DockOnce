@@ -14,6 +14,7 @@ DockOnce verbindet SMB-Freigaben bei der Anmeldung und nach Verbindungsabbrüche
 4. In der Hauptansicht kannst du für jede Freigabe den Verbindungsaufbau beim Start und das automatische Wiederverbinden getrennt ein- und ausschalten.
 5. **Bearbeiten** lädt mit dem Konto der ausgewählten Freigabe die sichtbaren SMB-Freigaben erneut. Bereits eingerichtete Freigaben sind markiert. Wähle weitere Freigaben aus und klicke auf **Speichern**. Jede Freigabe wird einzeln eingebunden.
 6. Über das Menüleistensymbol kannst du Ordner öffnen, die Verbindung trennen oder erneut herstellen. **Trennen** pausiert die Automatik für die Freigabe bis zur nächsten Anmeldung oder bis du sie wieder verbindest. Ein Auswurf im Finder kann eine erneute Verbindung auslösen.
+7. Ziehe eine verbundene Freigabe aus der Seitenleiste in den Finder. Bestätige beim ersten Ziehen den Lesezugriff auf die Freigabe und ziehe sie danach erneut. DockOnce merkt sich die Auswahl lokal.
 
 Unter **Einstellungen** kannst du den Autostart und das Menüleistensymbol ausschalten. Öffne DockOnce erneut über „Programme“ oder Spotlight, um zu den Freigaben und zum Zahnrad zurückzukehren.
 
@@ -27,7 +28,7 @@ Unter **Einstellungen** kannst du den Autostart und das Menüleistensymbol aussc
 
 ## Entwicklung
 
-Für den Build werden Xcode mit dem macOS-27-SDK und Swift 6 sowie ein eigenes Signierungsteam benötigt. Passe Team und Bundle-ID für eigene Builds an. Für Version 1.0.4 lade das [SMB-Paket](https://github.com/a-volz/DockOnce/releases/download/v1.0.4/DockOnce-SMB-1.0.4.tar.gz) herunter und entpacke es direkt unter `Vendor/MacSMB` (ohne zusätzlichen Unterordner). Das Buildskript prüft dessen Dateien gegen `Scripts/MacSMB.sha256`. Es lädt Sparkle 2.10.0 bei Bedarf und prüft die SHA-256-Prüfsumme.
+Für den Build werden Xcode mit dem macOS-27-SDK und Swift 6 sowie ein eigenes Signierungsteam benötigt. Passe Team und Bundle-ID für eigene Builds an. Für Version 1.0.5 lade das [SMB-Paket](https://github.com/a-volz/DockOnce/releases/download/v1.0.5/DockOnce-SMB-1.0.5.tar.gz) herunter und entpacke es direkt unter `Vendor/MacSMB` (ohne zusätzlichen Unterordner). Das Buildskript prüft dessen Dateien gegen `Scripts/MacSMB.sha256`. Es lädt Sparkle 2.10.0 bei Bedarf und prüft die SHA-256-Prüfsumme.
 
 ```sh
 swift test
