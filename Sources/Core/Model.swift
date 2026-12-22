@@ -2,7 +2,7 @@ import Foundation
 
 enum Issue: Error, Equatable, LocalizedError {
     case address, duplicate, duplicateUser, account, auth, locked, denied, busy, offline, timeout, cancelled,
-        conflict, configuration, folder, permission, unsupported, mountFailed
+        conflict, configuration, unavailableShare, permission, unsupported, mountFailed
     case system(Int32)
     var errorDescription: String? { message }
     var message: String {
@@ -23,7 +23,7 @@ enum Issue: Error, Equatable, LocalizedError {
         case .conflict: String(localized: "Anderweitig verbunden. Bitte im Finder prüfen.")
         case .configuration:
             String(localized: "Konfiguration konnte nicht sicher gelesen oder gespeichert werden.")
-        case .folder: String(localized: "Ordner fehlt oder liegt außerhalb der Freigabe.")
+        case .unavailableShare: String(localized: "Freigabe nicht verfügbar.")
         case .permission:
             String(localized: "Zugriff verweigert. Lokales Netzwerk in den Systemeinstellungen prüfen.")
         case .unsupported: String(localized: "SMB oder Anmeldung wird nicht unterstützt.")
@@ -38,7 +38,7 @@ enum Issue: Error, Equatable, LocalizedError {
         case EPERM: .permission
         case EBUSY: .busy
         case EEXIST: .conflict
-        case ENOENT, -5998, -6003: .folder
+        case ENOENT, -5998, -6003: .unavailableShare
         case -6004, ENOTSUP, -5997, -5996: .unsupported
         case ETIMEDOUT: .timeout
         case -6602: .mountFailed
@@ -67,11 +67,9 @@ struct Target: Codable, Equatable, Hashable, Sendable {
     static func validPath(_ path: String) -> Bool {
         !path.isEmpty && !path.contains("\\")
             && !path.contains(where: { $0.isNewline || $0.isASCII && ($0.asciiValue ?? 32) < 32 })
-            && path.split(separator: "/", omittingEmptySubsequences: false).allSatisfy {
-                !$0.isEmpty && $0 != "." && $0 != ".."
-            }
+            && !path.contains("/") && path != "." && path != ".."
     }
-    static func parse(_ raw: String) throws -> (target: Self, folder: String) {
+    static func parse(_ raw: String) throws -> Self {
         var input = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if input.hasPrefix("\\\\") {
             input = String(input.dropFirst(2)).replacingOccurrences(of: "\\", with: "/")
@@ -100,8 +98,7 @@ struct Target: Codable, Equatable, Hashable, Sendable {
         var path = String(c.path.dropFirst())
         if path.hasSuffix("/") { path.removeLast() }
         guard path.isEmpty || validPath(path) else { throw Issue.address }
-        let parts = path.split(separator: "/", maxSplits: 1).map(String.init)
-        return (Self(host: host, port: c.port ?? 445, share: parts.first ?? ""), parts.count > 1 ? parts[1] : "")
+        return Self(host: host, port: c.port ?? 445, share: path)
     }
 }
 struct Share: Identifiable, Codable, Equatable, Sendable {
@@ -111,14 +108,11 @@ struct Share: Identifiable, Codable, Equatable, Sendable {
     var account: UUID?
     var onStart = true
     var reconnect = true
-    var folders: [String] = []
-    var preferred: String = ""
     var label: String { name.isEmpty ? target.share : name }
     var valid: Bool {
         guard !target.share.isEmpty, Target.validPath(target.share), !target.share.contains("/"),
-            let parsed = try? Target.parse(target.server), parsed.target.server == target.server,
-            parsed.target.share.isEmpty, folders.allSatisfy(Target.validPath),
-            preferred.isEmpty || folders.contains(preferred)
+            let parsed = try? Target.parse(target.server), parsed.server == target.server,
+            parsed.share.isEmpty
         else { return false }
         return true
     }

@@ -10,8 +10,10 @@ DockOnce verbindet SMB-Freigaben bei der Anmeldung und nach Verbindungsabbrüche
 
 1. Lade das ZIP aus dem aktuellen Release, entpacke es und verschiebe **DockOnce** in **Programme**. Starte die App von dort.
 2. Wähle **Freigabe hinzufügen**. Erlaube den lokalen Netzwerkzugriff für die Bonjour-Suche. Alternativ gib eine Adresse wie `smb://nas.local/Team` ein.
-3. Prüfe den Servernamen und wähle ein Konto oder den Gastzugang. Wenn du nur einen Server angegeben hast, kannst du mehrere Freigaben auswählen. Unter **Unterordner auswählen** öffnest du einen Ordner per Klick auf seinen Namen. Markiere die gewünschten Schnellzugriffe und bestätige mit **Übernehmen**. Der zuletzt markierte Ordner wird zum Standardordner. **Hinzufügen** speichert die Auswahl.
-4. Über das Menüleistensymbol kannst du Ordner öffnen, die Verbindung trennen oder erneut herstellen. **Trennen** pausiert die Automatik für die Freigabe bis zur nächsten Anmeldung oder bis du sie wieder verbindest. Ein Auswurf im Finder kann eine erneute Verbindung auslösen.
+3. Prüfe den Servernamen und wähle ein Konto oder den Gastzugang. Nach der Anmeldung kannst du mehrere Freigaben auswählen. **Hinzufügen und verbinden** speichert die Auswahl und verbindet die Freigaben.
+4. In der Hauptansicht kannst du für jede Freigabe den Verbindungsaufbau beim Start und das automatische Wiederverbinden getrennt ein- und ausschalten.
+5. **Bearbeiten** lädt mit dem Konto der ausgewählten Freigabe die sichtbaren SMB-Freigaben erneut. Bereits eingerichtete Freigaben sind markiert. Wähle weitere Freigaben aus und klicke auf **Speichern**. Jede Freigabe wird einzeln eingebunden.
+6. Über das Menüleistensymbol kannst du Ordner öffnen, die Verbindung trennen oder erneut herstellen. **Trennen** pausiert die Automatik für die Freigabe bis zur nächsten Anmeldung oder bis du sie wieder verbindest. Ein Auswurf im Finder kann eine erneute Verbindung auslösen.
 
 Unter **Einstellungen** kannst du den Autostart und das Menüleistensymbol ausschalten. Öffne DockOnce erneut über „Programme“ oder Spotlight, um zu den Freigaben und zum Zahnrad zurückzukehren.
 
@@ -19,13 +21,13 @@ Unter **Einstellungen** kannst du den Autostart und das Menüleistensymbol aussc
 
 - Beim ersten Start versucht DockOnce, sich als Anmeldeobjekt einzurichten. macOS kann dafür eine Bestätigung verlangen. Das Beenden der App lässt bestehende Verbindungen bestehen.
 - Verwende die Automatik nur in vertrauenswürdigen Netzwerken. Ein Bonjour-Name und das Gerätesymbol belegen die Identität des Servers nicht. Pausiere bei Bedarf alle automatischen Verbindungen.
-- Passwörter werden im lokalen macOS-Schlüsselbund gespeichert. Die Konfigurationsdatei im App-Container enthält Server, Freigaben, Ordner und Kontoreferenzen. Die App hat keine eigene Telemetrie.
+- Passwörter werden im lokalen macOS-Schlüsselbund gespeichert. Die Konfigurationsdatei im App-Container enthält Server, Freigaben und Kontoreferenzen. Die App hat keine eigene Telemetrie.
 - Bei einem Netzverlust wartet DockOnce auf die Netzrückkehr. Weitere Versuche erfolgen mit wachsenden Abständen bis etwa fünf Minuten. Bei abgewiesenen Anmeldungen stoppt die App weitere automatische Versuche für das Konto. Sie erzwingt kein Auswerfen belegter Laufwerke.
 - **Einstellungen → Updates** bietet eine manuelle Suche und optionale automatische Installation. Die automatische Suche ist im offiziellen Build voreingestellt. Dabei ruft Sparkle den signierten Update-Feed über GitHub ab.
 
 ## Entwicklung
 
-Für den Build werden Xcode mit dem macOS-27-SDK und Swift 6 sowie ein eigenes Signierungsteam benötigt. Passe Team und Bundle-ID für eigene Builds an. Für Version 1.0.2 lade das [SMB-Paket](https://github.com/a-volz/DockOnce/releases/download/v1.0.2/DockOnce-SMB-1.0.2.tar.gz) herunter und entpacke es direkt unter `Vendor/MacSMB` (ohne zusätzlichen Unterordner). Das Buildskript prüft dessen Dateien gegen `Scripts/MacSMB.sha256`. Es lädt Sparkle 2.10.0 bei Bedarf und prüft die SHA-256-Prüfsumme.
+Für den Build werden Xcode mit dem macOS-27-SDK und Swift 6 sowie ein eigenes Signierungsteam benötigt. Passe Team und Bundle-ID für eigene Builds an. Für Version 1.0.3 lade das [SMB-Paket](https://github.com/a-volz/DockOnce/releases/download/v1.0.3/DockOnce-SMB-1.0.3.tar.gz) herunter und entpacke es direkt unter `Vendor/MacSMB` (ohne zusätzlichen Unterordner). Das Buildskript prüft dessen Dateien gegen `Scripts/MacSMB.sha256`. Es lädt Sparkle 2.10.0 bei Bedarf und prüft die SHA-256-Prüfsumme.
 
 ```sh
 swift test

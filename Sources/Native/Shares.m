@@ -83,7 +83,7 @@ static int32_t failure(struct smb2_context *ctx, int fallback) {
     return failure(ctx, result->status < 0 && result->status > -4096 ? -result->status : EIO);
 }
 
-- (int32_t)readServer:(NSString *)server share:(NSString *)share path:(NSString *)path
+- (int32_t)readServer:(NSString *)server
              username:(NSString *)user domain:(NSString *)domain password:(NSString *)password {
     if (self.cancelled) return ECANCELED;
     struct smb2_context *ctx = smb2_init_context();
@@ -102,10 +102,10 @@ static int32_t failure(struct smb2_context *ctx, int fallback) {
 
     Result connection = {0}, listing = {0};
     NSMutableArray *names = [NSMutableArray array];
-    int rc = smb2_connect_share_async(ctx, server.UTF8String, share.length ? share.UTF8String : "IPC$",
+    int rc = smb2_connect_share_async(ctx, server.UTF8String, "IPC$",
                                      NULL, finished, &connection);
     int status = [self waitFor:&connection context:ctx started:rc];
-    if (!status && !self.cancelled && !share.length) {
+    if (!status && !self.cancelled) {
         rc = smb2_share_enum_async(ctx, SHARE_INFO_1, finished, &listing);
         status = [self waitFor:&listing context:ctx started:rc];
         struct srvsvc_NetrShareEnum_rep *reply = listing.data;
@@ -122,20 +122,6 @@ static int32_t failure(struct smb2_context *ctx, int fallback) {
             }
         }
         if (reply) smb2_free_data(ctx, reply);
-    } else if (!status && !self.cancelled) {
-        rc = smb2_opendir_async(ctx, path.UTF8String, finished, &listing);
-        status = [self waitFor:&listing context:ctx started:rc];
-        struct smb2dir *dir = listing.data;
-        if (!status && !dir) status = EIO;
-        if (dir) {
-            struct smb2dirent *entry;
-            while (!status && !self.cancelled && (entry = smb2_readdir(ctx, dir))) {
-                if (entry->st.smb2_type != SMB2_TYPE_DIRECTORY || !entry->name) continue;
-                NSString *name = [NSString stringWithUTF8String:entry->name];
-                if (name) [names addObject:name];
-            }
-            smb2_closedir(ctx, dir);
-        }
     }
     smb2_destroy_context(ctx);
     _names = names.copy;

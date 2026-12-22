@@ -37,25 +37,18 @@
             discovery.recordAccess(nil)
             guard !discovery.denied else { throw Issue.configuration }
             print("PASS Bonjour unknown, unrelated error, policy denial, recovery")
-            let host = try Target.parse("smb://nas.test:1445").target
-            let visible = ShareListing.folders([".", "..", ".DS_Store", "a/b", "one", "one", "x\\y", "Büro 2"])
-            guard Set(visible) == ["one", "Büro 2"] else { throw Issue.configuration }
-            let folderTarget = try Target.parse("nas.test/Example").target
-            do {
-                _ = try await ShareListing().directories(folderTarget, path: "../outside", secret: nil)
-                throw Issue.configuration
-            } catch Issue.address {}
+            let host = try Target.parse("smb://nas.test:1445")
             let en = Bundle.main.preferredLocalizations.first == "en"
             let count = 2
             guard String(localized: "\(count) ausgewählt") == (en ? "2 selected" : "2 ausgewählt"),
                 Issue.system(42).message == (en ? "System error (42)" : "Systemfehler (42)"),
                 Stage.online.label == (en ? "Connected" : "Verbunden")
             else { throw Issue.configuration }
-            print("PASS subfolder filtering, path validation and localization", en ? "en" : "de")
+            print("PASS localization", en ? "en" : "de")
             let shares = ShareListing.targets(
                 ["Fotos", "fotos", "Musik & Hörbücher", "../a", "IPC$", "a/b", ""], on: host)
             guard shares.count == 2, shares.allSatisfy({ $0.server == host.server }),
-                try shares.allSatisfy({ try Target.parse($0.url.absoluteString).target == $0 })
+                try shares.allSatisfy({ try Target.parse($0.url.absoluteString) == $0 })
             else { throw Issue.configuration }
             do {
                 _ = try await ShareListing().list(
@@ -67,7 +60,7 @@
                 throw Issue.configuration
             } catch Issue.address {}
             print("PASS share names, duplicate filtering, server binding and mount without share rejected")
-            let first = Share(target: try Target.parse("test.invalid/Photos").target, name: "Fotos", account: nil)
+            let first = Share(target: try Target.parse("test.invalid/Photos"), name: "Fotos", account: nil)
             c.online = true
             c.config.begin("test")
             try await c.save([first], credential: nil, replace: nil)
@@ -92,12 +85,68 @@
             guard try store.read().items.isEmpty else { throw Issue.configuration }
             c.stop()
 
+            var runs = 0
+            let settings = Coordinator(store: store, snapshot: { [] }) { _, _ in
+                runs += 1
+                throw Issue.offline
+            }
+            settings.online = true
+            try await settings.save([first], credential: nil, replace: nil)
+            try await until { settings.next[first.id] != nil }
+            settings.setAutomation(first.id, reconnect: false)
+            let saved = try store.read()
+            guard saved.items.first?.onStart == true, saved.items.first?.reconnect == false,
+                settings.next.isEmpty, runs == 1
+            else { throw Issue.configuration }
+            settings.setAutomation(first.id, reconnect: true)
+            try await until { runs == 2 && settings.next[first.id] != nil }
+            settings.pause(first)
+            settings.setAutomation(first.id, onStart: false)
+            settings.setAutomation(first.id, reconnect: false)
+            settings.setAutomation(first.id, reconnect: true)
+            let paused = try store.read()
+            guard paused.paused.contains(first.id), paused.items.first?.onStart == false,
+                paused.items.first?.reconnect == true, runs == 2
+            else { throw Issue.configuration }
+            settings.stop()
+            print("PASS per-share switches persist independently, stop and resume retries, respect pause")
+
+            var mountedKeys = [String]()
+            let multi = Coordinator(store: store, snapshot: { [] }) { target, _ in
+                mountedKeys.append(target.key)
+                throw Issue.denied
+            }
+            multi.online = true
+            var source = first
+            source.onStart = false
+            try await multi.save([source], credential: nil, replace: nil)
+            let additional = ShareListing.targets(
+                ["Photos", "Music", "Projects", "IPC$"], on: try Target.parse(source.target.server)
+            )
+            .filter { $0.share != source.target.share }
+            .map { Share(target: $0, name: "", account: nil, onStart: false, reconnect: false) }
+            try await multi.save(additional, credential: nil, replace: nil, connectNow: true)
+            try await until { mountedKeys.count == 2 }
+            guard Set(mountedKeys) == Set(additional.map { $0.target.key }),
+                multi.lookup(source.id) == source, try store.read().items.count == 3
+            else { throw Issue.configuration }
+            let removedID = additional[0].id
+            let replacement = Share(target: try Target.parse("test.invalid/Research"), name: "", account: nil)
+            try await multi.save(
+                [replacement], credential: nil, replace: nil, connectNow: true, removing: [removedID])
+            try await until { mountedKeys.contains(replacement.target.key) }
+            guard multi.lookup(source.id) == source, multi.lookup(removedID) == nil,
+                multi.lookup(replacement.id) == replacement, try store.read().items.count == 3
+            else { throw Issue.configuration }
+            multi.stop()
+            print("PASS independent mounts for two additional shares, original retained")
+
             var authAttempts = 0
             let auth = Coordinator(store: store, snapshot: { [] }) { _, _ in
                 authAttempts += 1
                 throw Issue.auth
             }
-            let second = Share(target: try Target.parse("test.invalid/Work").target, name: "Büro", account: nil)
+            let second = Share(target: try Target.parse("test.invalid/Work"), name: "Büro", account: nil)
             auth.online = true
             try await auth.save(
                 [first, second],
@@ -122,7 +171,7 @@
             }
             batch.online = true
             let batchShares = try (1...24).map { n in
-                Share(target: try Target.parse("nas.test/Share\(n)").target, name: "", account: nil)
+                Share(target: try Target.parse("nas.test/Share\(n)"), name: "", account: nil)
             }
             try await batch.save(batchShares, credential: nil, replace: nil)
             try await until { batch.next.count == batchShares.count }

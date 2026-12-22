@@ -24,21 +24,10 @@ enum Volumes {
             let user = components.user
             components.user = nil
             components.host = components.host?.replacingOccurrences(of: "._smb._tcp.local.", with: ".local")
-            guard let raw = components.string, let dest = try? Target.parse(raw), !dest.target.share.isEmpty
+            guard let raw = components.string, let dest = try? Target.parse(raw), !dest.share.isEmpty
             else { return nil }
-            return Volume(path: path, target: dest.target, user: user)
+            return Volume(path: path, target: dest, user: user)
         }
-    }
-    static func contained(_ root: URL, folder: String) async throws -> URL {
-        try await Task.detached(priority: .userInitiated) {
-            guard folder.isEmpty || Target.validPath(folder) else { throw Issue.folder }
-            let base = root.resolvingSymlinksInPath()
-            let child = base.appending(path: folder, directoryHint: .isDirectory).resolvingSymlinksInPath()
-            guard child.path == base.path || child.path.hasPrefix(base.path + "/"),
-                (try? child.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
-            else { throw Issue.folder }
-            return child
-        }.value
     }
     static func unmount(_ v: Volume) async throws {
         guard snapshot().contains(v) else { throw Issue.conflict }

@@ -2,11 +2,11 @@
 
 NS_ASSUME_NONNULL_BEGIN
 @interface DOShares : NSObject
-// Empty share selects IPC$ enumeration. Otherwise list one relative directory.
-- (int32_t)readServer:(NSString *)server share:(NSString *)share path:(NSString *)path
+// Enumerate disk shares via IPC$.
+- (int32_t)readServer:(NSString *)server
              username:(nullable NSString *)user domain:(nullable NSString *)domain
              password:(nullable NSString *)password
-    NS_SWIFT_NAME(read(server:share:path:username:domain:password:));
+    NS_SWIFT_NAME(read(server:username:domain:password:));
 - (void)cancel;
 @property(nonatomic, readonly, copy) NSArray<NSString *> *names;
 @end

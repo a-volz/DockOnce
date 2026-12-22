@@ -107,7 +107,6 @@ extension Lifecycle: NSMenuDelegate {
             }
             if model.mounted(s) != nil {
                 sub.action(String(localized: "Im Finder öffnen")) { model.open(s) }
-                for path in s.folders { sub.action(path) { model.open(s, folder: path) } }
                 if model.stage(s) == .uncertain {
                     sub.action(String(localized: "Status prüfen")) { model.check(s) }
                 }
@@ -268,7 +267,10 @@ private struct GearSurface: ViewModifier {
         installWindowCommands()
         if panel == nil {
             let win = NSWindow(contentViewController: NSHostingController(rootView: SharesView(model: model)))
-            win.styleMask = [.titled, .closable, .fullSizeContentView]
+            win.styleMask = [.titled, .closable]
+            win.backgroundColor = .windowBackgroundColor
+            win.titlebarAppearsTransparent = true
+            win.titlebarSeparatorStyle = .line
             win.isReleasedWhenClosed = false
             win.delegate = self
             win.title = "DockOnce"
@@ -318,7 +320,7 @@ private struct GearSurface: ViewModifier {
             let id = UUID()
             let probe = DOShares()
             let status = probe.read(
-                server: "127.0.0.1:65534", share: "", path: "", username: nil, domain: nil, password: nil)
+                server: "127.0.0.1:65534", username: nil, domain: nil, password: nil)
             print("SMB enumeration probe:", status)
             guard status != 0, status != ENOTSUP else { exit(1) }
             let target = "smb://test.invalid"
@@ -334,7 +336,7 @@ private struct GearSurface: ViewModifier {
                 try await model.vault.remove(id)
                 guard NSImage(named: "DockOnce-D2Template") != nil else { throw Issue.configuration }
                 try await Diagnostics.verify()
-                let loopback = try Target.parse("smb://127.0.0.1:65534/DockOnce-Test").target
+                let loopback = try Target.parse("smb://127.0.0.1:65534/DockOnce-Test")
                 do {
                     _ = try await Mount().run(loopback, secret: nil)
                     throw Issue.configuration
@@ -371,7 +373,9 @@ struct SharesView: View {
                 _ in
                 model.login = SMAppService.mainApp.status
             }
-            .sheet(item: $model.editor) { item in Editor(model: model, original: item.share) }
+            .sheet(item: $model.editor) { item in
+                Editor(model: model, original: item.share)
+            }
             .alert(
                 String(localized: "Freigabe entfernen?"),
                 isPresented: Binding(get: { remove != nil }, set: { if !$0 { remove = nil } }), presenting: remove
@@ -426,7 +430,7 @@ struct SharesView: View {
                                 Text(s.target.host).font(.caption).foregroundStyle(.secondary)
                             }.lineLimit(1)
                         }.padding(.vertical, 4).tag(s.id)
-                    }.listStyle(.sidebar)
+                    }.listStyle(.inset).scrollContentBackground(.hidden)
                     Divider()
                     HStack {
                         Button {
@@ -446,7 +450,7 @@ struct SharesView: View {
                             Image(systemName: "arrow.clockwise")
                         }.help(String(localized: "Status prüfen"))
                     }.buttonStyle(.borderless).padding(12)
-                }.frame(width: 218)
+                }.frame(width: 218).background(Color(nsColor: .controlBackgroundColor))
                 Divider()
                 if let s = selected {
                     details(s)
@@ -490,9 +494,6 @@ struct SharesView: View {
                             .borderedProminent)
                         Button(String(localized: "Trennen")) { model.pause(s, unmount: true) }.disabled(
                             model.stage(s) == .disconnecting)
-                        if !s.preferred.isEmpty {
-                            Button(String(localized: "Freigabe öffnen")) { model.open(s, folder: "") }
-                        }
                     } else if model.isBlocked(s) {
                         Button(String(localized: "Zugangsdaten ändern …")) { model.edit(s) }
                     } else if [.connecting, .queued].contains(model.stage(s)) {
@@ -506,24 +507,25 @@ struct SharesView: View {
                     }
                 }
             }
-            if !s.folders.isEmpty {
-                Section(String(localized: "Unterordner")) {
-                    ForEach(s.folders, id: \.self) { folder in
-                        Button {
-                            model.open(s, folder: folder)
-                        } label: {
-                            Label(folder, systemImage: "folder")
-                        }.disabled(model.mounted(s) == nil)
-                    }
-                }
-            }
             Section(String(localized: "Automatik")) {
-                LabeledContent(
+                Toggle(
                     String(localized: "Bei App-Start verbinden"),
-                    value: s.onStart ? String(localized: "Ein") : String(localized: "Aus"))
-                LabeledContent(
-                    String(localized: "Nach Abbruch verbinden"),
-                    value: s.reconnect ? String(localized: "Ein") : String(localized: "Aus"))
+                    isOn: Binding(
+                        get: { model.lookup(s.id)?.onStart ?? false },
+                        set: { model.setAutomation(s.id, onStart: $0) }
+                    )
+                )
+                .toggleStyle(.switch)
+                .disabled(model.readOnly || model.isSaving)
+                Toggle(
+                    String(localized: "Nach Abbruch erneut verbinden"),
+                    isOn: Binding(
+                        get: { model.lookup(s.id)?.reconnect ?? false },
+                        set: { model.setAutomation(s.id, reconnect: $0) }
+                    )
+                )
+                .toggleStyle(.switch)
+                .disabled(model.readOnly || model.isSaving)
                 if model.config.suspended { Text(String(localized: "Automatik für alle Freigaben pausiert.")) }
                 if model.config.paused.contains(s.id) {
                     Text(

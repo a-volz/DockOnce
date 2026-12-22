@@ -154,6 +154,8 @@ struct EditorID: Identifiable {
             _ = SessionGetInfo(SecuritySessionId.max, &sid, nil)
             let session = "\(sid)-\(Self.boot())"
             config.begin(session)
+            // A manual connection is not an instruction to mount on the next launch.
+            config.manual.removeAll()
             selection = items.first?.id
         } catch {
             readOnly = true
@@ -312,6 +314,8 @@ struct EditorID: Identifiable {
         if mounted(s) != nil {
             if stage(s) == .failed(.busy) { return }
             if deadlines[id] != nil || queue.contains(id) { cancel(id) }
+            // Keep an already mounted share eligible for reconnect independently of launch.
+            if !s.onStart && !config.paused.contains(id) { config.manual.insert(id) }
             established.insert(id)
             counts[id] = 0
             attempted.insert(id)
@@ -388,6 +392,34 @@ struct EditorID: Identifiable {
         probe(s)
         refresh()
     }
+    func setAutomation(_ id: UUID, onStart: Bool? = nil, reconnect: Bool? = nil) {
+        guard !readOnly, !isSaving, let index = items.firstIndex(where: { $0.id == id }) else { return }
+        var change = config
+        if let onStart { change.items[index].onStart = onStart }
+        if let reconnect { change.items[index].reconnect = reconnect }
+        let item = change.items[index]
+        guard item != items[index] else { return }
+        if !item.onStart, !change.paused.contains(id), mounted(item) != nil || active[id] != nil {
+            change.manual.insert(id)
+        }
+        guard apply(change) else { return }
+        // Never interrupt a mount or unmount, or clear a user's pause.
+        guard active[id] == nil, mounted(item) == nil, stage(item) != .disconnecting else { return }
+        if !config.wants(item) || (!item.reconnect && attempted.contains(id)) {
+            clearRetry(id)
+            queue.removeAll { $0 == id }
+            counts[id] = 0
+            if stage(item) == .waiting || stage(item) == .queued { state[id] = .idle }
+        } else if reconnect == true {
+            if case .failed(let issue) = stage(item),
+                Retry.delay(0, for: issue, automatic: true) != nil
+            {
+                state[id] = .idle
+            }
+            reconcile(item, wake: false)
+        }
+    }
+
     func connect(_ s: Share) {
         guard !isBlocked(s), !readOnly, active[s.id] == nil, stage(s) != .disconnecting else { return }
         var change = config
@@ -497,11 +529,15 @@ struct EditorID: Identifiable {
                 }
                 active[id] = nil
                 volumes = actual
-                if mounted(s) != nil {
+                guard let current = lookup(id) else {
+                    pump()
+                    return
+                }
+                if mounted(current) != nil {
                     state[id] = .online
-                    reconcile(s, wake: false)
+                    reconcile(current, wake: false)
                 } else {
-                    failed(s, failure ?? .conflict)
+                    failed(current, failure ?? .conflict)
                 }
                 pump()
             }
@@ -581,8 +617,15 @@ struct EditorID: Identifiable {
             self.refresh()
         }
     }
-    func save(_ changes: [Share], credential: Secret?, replace: UUID?, connectNow: Bool = false) async throws {
-        guard !isSaving, !readOnly, let first = changes.first else { throw Issue.configuration }
+    func save(
+        _ changes: [Share], credential: Secret?, replace: UUID?, connectNow: Bool = false,
+        removing: Set<UUID> = []
+    ) async throws {
+        guard !isSaving, !readOnly, !changes.isEmpty || !removing.isEmpty,
+            removing.isSubset(of: Set(items.map(\.id))),
+            removing.isDisjoint(with: changes.map(\.id)),
+            !changes.isEmpty || (credential == nil && replace == nil)
+        else { throw Issue.configuration }
         isSaving = true
         defer { isSaving = false }
         let previous = Set(changes.compactMap { lookup($0.id)?.account })
@@ -592,6 +635,10 @@ struct EditorID: Identifiable {
             try await vault.insert(credential, id: fresh)
         }
         var copy = config
+        let removed = copy.items.filter { removing.contains($0.id) }
+        copy.items.removeAll { removing.contains($0.id) }
+        copy.manual.subtract(removing)
+        copy.paused.subtract(removing)
         var affected = Set(changes.map(\.id))
         if let replace, let fresh {
             copy.blocked.remove(replace)
@@ -618,19 +665,36 @@ struct EditorID: Identifiable {
                 copy.items.append(s)
             }
         }
+        // Removing a checkbox only stops managing the share. Keep saved accounts
+        // and leave any existing Finder mounts untouched.
+        for item in removed {
+            if let account = item.account, !copy.items.contains(where: { $0.account == account }) {
+                if copy.retained == nil { copy.retained = [:] }
+                copy.retained?[account] = item.target.server
+            }
+        }
         guard Set(copy.items.map(\.target.key)).count == copy.items.count, apply(copy) else {
             if let fresh { try? await vault.remove(fresh) }
             throw Set(copy.items.map(\.target.key)).count == copy.items.count
                 ? Issue.configuration : Issue.duplicate
         }
         if let fresh { users[fresh] = credential?.user }
-        selection = first.id
+        for id in removing {
+            cancel(id)
+            state[id] = nil
+            counts[id] = nil
+            attempted.remove(id)
+            established.remove(id)
+            uncertain.remove(id)
+        }
+        selection = changes.first?.id ?? selection.flatMap { lookup($0)?.id } ?? items.first?.id
         for id in affected {
             cancel(id)
             attempted.remove(id)
             counts[id] = 0
             state[id] = .idle
         }
+        if !removing.isEmpty { pump() }
         for id in previous where !items.contains(where: { $0.account == id }) { await discard(id) }
         refresh()
     }
@@ -666,21 +730,15 @@ struct EditorID: Identifiable {
         if let id = s.account, delete { Task { await discard(id) } }
         pump()
     }
-    func open(_ s: Share, folder: String? = nil) {
+    func open(_ s: Share) {
         guard let volume = mounted(s) else { return }
         Task {
             do {
-                let relative = folder ?? s.preferred
-                // Let Finder handle the mounted SMB location. The sandbox need not read /Volumes.
-                guard relative.isEmpty || Target.validPath(relative),
-                    (await scan()).contains(volume), mounted(s) == volume
-                else { throw Issue.folder }
-                let destination =
-                    relative.isEmpty
-                    ? volume.target.url : volume.target.url.appending(path: relative, directoryHint: .isDirectory)
-                guard NSWorkspace.shared.open(destination) else { throw Issue.folder }
+                guard (await scan()).contains(volume), mounted(s) == volume,
+                    NSWorkspace.shared.open(volume.target.url)
+                else { throw Issue.unavailableShare }
             } catch {
-                problem = Issue.folder.message
+                problem = Issue.unavailableShare.message
                 window(s)
             }
         }

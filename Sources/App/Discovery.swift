@@ -39,8 +39,8 @@ private func resolve(_ d: Device) -> String? {
             guard error == 0, let opaque, let target else { return }
             let host = String(cString: target)
             let raw = "smb://\(host):\(UInt16(bigEndian:port))"
-            if let t = try? Target.parse(raw), t.target.share.isEmpty {
-                Unmanaged<Answer>.fromOpaque(opaque).takeUnretainedValue().server = t.target.server
+            if let t = try? Target.parse(raw), t.share.isEmpty {
+                Unmanaged<Answer>.fromOpaque(opaque).takeUnretainedValue().server = t.server
             }
         }, Unmanaged.passUnretained(result).toOpaque())
     guard code == 0, let ref else { return nil }

@@ -21,21 +21,25 @@ struct Editor: View {
     @State private var title = ""
     @State private var auto = true
     @State private var reconnect = true
-    @State private var browser: FolderSelection?
-    @State private var selections: [String: [String]] = [:]
-    @State private var folders: [String] = []
-    @State private var preferred = ""
     @State private var note = ""
     @State private var error = ""
     @State private var available = [Target]()
     @State private var chosen = Set<String>()
-    private var picked: [Target] { available.filter { chosen.contains($0.key) } }
+    @State private var initial = Set<String>()
+    @State private var confirmRemoval = false
+    private var picked: [Target] {
+        available.filter { chosen.contains($0.key) && !initial.contains($0.key) }
+    }
+    private var removals: [Share] {
+        guard original != nil && page == .shares else { return [] }
+        return model.items.filter { initial.contains($0.target.key) && !chosen.contains($0.target.key) }
+    }
 
     @State private var job: Task<Void, Never>?
     @State private var temporary: Volume?
     @State private var confirming = false
     @FocusState private var focus: Bool
-    private var target: Target? { (try? Target.parse(address))?.target }
+    private var target: Target? { try? Target.parse(address) }
     private var server: String { target?.server ?? "" }
     private var accounts: [UUID] {
         var seen = Set<UUID>()
@@ -47,6 +51,7 @@ struct Editor: View {
         }
     }
     private var selecting: Bool { target?.share.isEmpty == true }
+    private var shouldList: Bool { selecting || (original == nil && temporary == nil) }
     private var devices: [Device] {
         discovery.devices.filter {
             search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)
@@ -68,10 +73,16 @@ struct Editor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(
-                    original == nil
-                        ? String(localized: "Freigabe hinzufügen") : String(localized: "Freigabe bearbeiten")
-                ).font(.title2.bold())
+                Group {
+                    if page == .shares && original == nil {
+                        Text(String(localized: "Freigaben auf diesem Server"))
+                    } else {
+                        Text(
+                            original == nil
+                                ? String(localized: "Freigabe hinzufügen")
+                                : String(localized: "Freigabe bearbeiten"))
+                    }
+                }.font(.title2.bold())
                 Spacer()
                 if busy { ProgressView().controlSize(.small) }
             }.padding(.horizontal, 22).padding(.vertical, 17)
@@ -94,6 +105,7 @@ struct Editor: View {
             .onAppear {
                 if let original {
                     configure(original)
+                    if !model.isBlocked(original) { listShares() }
                 } else {
                     model.refresh()
                     discovery.start()
@@ -115,16 +127,11 @@ struct Editor: View {
                     available = []
                     chosen.removeAll()
                     note = ""
-                    folders = []
-                    preferred = ""
                 }
             }
             .onChange(of: target?.key) { old, new in
                 if old != nil && old != new {
-                    folders = []
-                    preferred = ""
                     note = ""
-                    selections = [:]
                 }
             }
             .onChange(of: login) { _, v in
@@ -133,27 +140,15 @@ struct Editor: View {
                 error = ""
                 if case .replace(let id) = v { username = model.users[id] ?? "" }
             }
-            .sheet(item: $browser) { request in
-                FolderBrowser(selection: request) { path in
-                    let item = request.target
-                    guard item.server == server else { throw Issue.address }
-                    try model.reserve(item.server)
-                    defer { model.release(item.server) }
-                    let info = try await credentials()
-                    try Task.checkCancellation()
-                    return try await ShareListing().directories(item, path: path, secret: info)
-                } apply: { paths in
-                    if page == .shares {
-                        selections[request.id] = paths
-                        if !paths.isEmpty {
-                            if original != nil { chosen.removeAll() }
-                            chosen.insert(request.id)
-                        }
-                    } else {
-                        folders = paths
-                        if paths != request.initial { preferred = paths.last ?? "" }
-                    }
-                }
+            .alert(String(localized: "Auswahl aus DockOnce entfernen?"), isPresented: $confirmRemoval) {
+                Button(String(localized: "Entfernen und speichern"), role: .destructive) { save() }
+                Button(String(localized: "Abbrechen"), role: .cancel) {}
+            } message: {
+                Text(
+                    removals.map { $0.target.share }.joined(separator: ", ") + "\n"
+                        + String(
+                            localized:
+                                "Dateien, bestehende Verbindungen und gespeicherte Konten bleiben erhalten."))
             }
             .alert(String(localized: "Mit diesem Server verbinden?"), isPresented: $confirming) {
                 Button(String(localized: "Verbinden")) { test() }
@@ -250,9 +245,6 @@ struct Editor: View {
                 }
                 if let target, !target.share.isEmpty {
                     TextField(String(localized: "Name"), text: $title, prompt: Text(target.share))
-                    if let folder = (try? Target.parse(address))?.folder, !folder.isEmpty {
-                        LabeledContent(String(localized: "Unterordner"), value: folder)
-                    }
                 }
             }
             Section {
@@ -291,84 +283,58 @@ struct Editor: View {
                 default: EmptyView()
                 }
             }
-            if !selecting {
+            if !selecting && original == nil {
                 Section {
                     Toggle(String(localized: "Bei App-Start verbinden"), isOn: $auto)
                     Toggle(String(localized: "Nach Abbruch erneut verbinden"), isOn: $reconnect)
-                }
-                Section(String(localized: "Schnellzugriffe")) {
-                    ForEach(folders, id: \.self) { folder in
-                        HStack {
-                            Label(folder, systemImage: "folder")
-                            Spacer()
-                            Button {
-                                folders.removeAll { $0 == folder }
-                                if preferred == folder { preferred = "" }
-                            } label: {
-                                Image(systemName: "minus.circle")
-                            }.buttonStyle(.borderless)
-                        }
-                    }
-                    if !folders.isEmpty {
-                        Picker(String(localized: "Standardordner"), selection: $preferred) {
-                            Text(String(localized: "Freigabe")).tag("")
-                            ForEach(folders, id: \.self) { Text($0).tag($0) }
-                        }
-                    }
-                    Button(String(localized: "Unterordner auswählen …")) {
-                        if let target { browser = FolderSelection(target: target, initial: folders) }
-                    }.disabled(!canSubmit)
                 }
             }
         }.formStyle(.grouped).disabled(busy)
     }
     var shareList: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label(target?.host ?? server, systemImage: "server.rack").font(.headline).padding(.horizontal, 20)
+            Label(target?.url.absoluteString.removingPercentEncoding ?? address, systemImage: "server.rack")
+                .font(.headline).lineLimit(1).truncationMode(.middle).textSelection(.enabled).padding(
+                    .horizontal, 20)
             List(available, id: \.key) { item in
-                let existing = model.items.contains { $0.target.key == item.key && $0.id != original?.id }
-                HStack {
-                    Toggle(
-                        isOn: Binding(
-                            get: { existing || chosen.contains(item.key) },
-                            set: { enabled in
-                                if enabled {
-                                    if original != nil { chosen.removeAll() }
-                                    chosen.insert(item.key)
-                                } else {
-                                    chosen.remove(item.key)
-                                }
-                            })
-                    ) {
-                        HStack {
-                            Label(item.share, systemImage: "folder.fill").lineLimit(1)
-                            Spacer()
-                            if existing {
-                                Text(String(localized: "Eingerichtet")).foregroundStyle(.secondary).font(.caption)
-                            }
+                let existing = model.items.first { $0.target.key == item.key }
+                Toggle(
+                    isOn: Binding(
+                        get: { chosen.contains(item.key) },
+                        set: { enabled in
+                            if enabled { chosen.insert(item.key) } else { chosen.remove(item.key) }
                         }
-                    }.toggleStyle(.checkbox).disabled(existing).padding(.vertical, 4)
-                    if !existing {
-                        let paths = selections[item.key] ?? []
-                        Button {
-                            browser = FolderSelection(target: item, initial: paths)
-                        } label: {
-                            Label(String(localized: "Unterordner auswählen …"), systemImage: "folder.badge.plus")
-                            if !paths.isEmpty { Text(String(paths.count)) }
-                        }.buttonStyle(.borderless)
+                    )
+                ) {
+                    HStack {
+                        Label(item.share, systemImage: "folder.fill").lineLimit(1)
+                        Spacer()
+                        if let existing {
+                            Text(
+                                model.mounted(existing) != nil
+                                    ? String(localized: "Verbunden") : String(localized: "Eingerichtet")
+                            )
+                            .font(.caption).foregroundStyle(.secondary)
+                        }
                     }
-                }
+                }.toggleStyle(.checkbox)
+                    .disabled(existing != nil && original == nil)
+                    .padding(.vertical, 4)
             }.listStyle(.inset)
-            Divider()
-            VStack(alignment: .leading, spacing: 8) {
-                Toggle(String(localized: "Bei App-Start verbinden"), isOn: $auto)
-                Toggle(String(localized: "Nach Abbruch erneut verbinden"), isOn: $reconnect)
-            }.padding(.horizontal, 20)
+            if original == nil
+                && available.contains(where: { item in !model.items.contains { $0.target.key == item.key } })
+            {
+                Divider()
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle(String(localized: "Bei App-Start verbinden"), isOn: $auto)
+                    Toggle(String(localized: "Nach Abbruch erneut verbinden"), isOn: $reconnect)
+                }.padding(.horizontal, 20)
+            }
         }.padding(.vertical, 14).disabled(busy)
     }
 
     func listShares() {
-        guard let t = target, t.share.isEmpty else { return }
+        guard let requested = target, let t = try? Target.parse(requested.server) else { return }
         error = ""
         note = ""
         job = Task {
@@ -386,8 +352,20 @@ struct Editor: View {
                     return
                 }
                 available = result
-                selections = [:]
-                chosen.removeAll()
+                // Previously configured shares may be hidden from this account.
+                // Keep those untouched unless the user explicitly deselects them.
+                let visible = Set(result.map(\.key))
+                let saved = model.items.map(\.target).filter {
+                    $0.server == t.server && !visible.contains($0.key)
+                }
+                available.append(contentsOf: saved)
+                if !requested.share.isEmpty && !available.contains(where: { $0.key == requested.key }) {
+                    available.insert(requested, at: 0)
+                }
+                let keys = Set(available.map(\.key))
+                initial = Set(model.items.map(\.target.key)).intersection(keys)
+                chosen = initial
+                if !requested.share.isEmpty { chosen.insert(requested.key) }
                 page = .shares
             } catch {
                 if !Task.isCancelled {
@@ -401,7 +379,7 @@ struct Editor: View {
     var footer: some View {
         HStack {
             if page == .shares {
-                Button(String(localized: "Zurück")) {
+                Button(original == nil ? String(localized: "Zurück") : String(localized: "Adresse und Konto …")) {
                     page = .configure
                     error = ""
                     chosen.removeAll()
@@ -422,7 +400,9 @@ struct Editor: View {
                         discovery.start()
                     }.disabled(busy)
                 }
-                if !selecting {
+                if !selecting && original == nil && !error.isEmpty && temporary == nil {
+                    Button(String(localized: "Nur diese Freigabe hinzufügen")) { save() }.disabled(!canSubmit)
+                } else if !selecting {
                     Button(String(localized: "Verbindung testen")) { confirming = true }.disabled(!canSubmit)
                 }
             }
@@ -430,10 +410,13 @@ struct Editor: View {
             Button(String(localized: "Abbrechen")) { cancel() }.keyboardShortcut(.cancelAction).disabled(
                 model.isSaving)
             if page == .shares {
-                Button(original == nil ? String(localized: "Hinzufügen") : String(localized: "Speichern")) {
-                    save()
+                Button(
+                    original == nil
+                        ? String(localized: "Hinzufügen und verbinden") : String(localized: "Speichern")
+                ) {
+                    if removals.isEmpty { save() } else { confirmRemoval = true }
                 }
-                .keyboardShortcut(.defaultAction).disabled(chosen.isEmpty || busy)
+                .keyboardShortcut(.defaultAction).disabled(chosen == initial || busy)
             } else if page == .browse {
                 Button(String(localized: "Weiter")) { if let selected { choose(selected) } }.keyboardShortcut(
                     .defaultAction
@@ -441,11 +424,15 @@ struct Editor: View {
                 .disabled(selected == nil)
             } else {
                 Button(
-                    selecting
+                    shouldList
                         ? String(localized: "Freigaben auswählen …")
                         : (original == nil ? String(localized: "Hinzufügen") : String(localized: "Speichern"))
                 ) {
-                    if selecting { listShares() } else { save() }
+                    if shouldList {
+                        listShares()
+                    } else {
+                        save()
+                    }
                 }.keyboardShortcut(.defaultAction).disabled(!canSubmit)
             }
         }
@@ -479,8 +466,6 @@ struct Editor: View {
         title = s.name
         auto = s.onStart
         reconnect = s.reconnect
-        folders = s.folders
-        preferred = s.preferred
         if let id = s.account {
             login = model.isBlocked(s) ? .replace(id) : .existing(id)
         } else {
@@ -535,11 +520,17 @@ struct Editor: View {
             defer { job = nil }
             do {
                 let parsed = try Target.parse(address)
-                let targets = page == .shares ? picked : [parsed.target]
-                guard !targets.isEmpty, original == nil || targets.count == 1,
+                let targets = page == .shares ? picked : [parsed]
+                let removedIDs = Set(removals.map(\.id))
+                guard !targets.isEmpty || !removedIDs.isEmpty,
                     targets.allSatisfy({ !$0.share.isEmpty && $0.server == server })
                 else {
                     throw Issue.address
+                }
+                if targets.isEmpty {
+                    try await model.save([], credential: nil, replace: nil, removing: removedIDs)
+                    dismiss()
+                    return
                 }
                 var account: UUID?
                 var replace: UUID?
@@ -564,25 +555,16 @@ struct Editor: View {
                 let changes = targets.map { t in
                     var s = Share(
                         target: t,
-                        name: targets.count > 1 ? "" : title.trimmingCharacters(in: .whitespacesAndNewlines),
+                        name: t.key == parsed.key ? title.trimmingCharacters(in: .whitespacesAndNewlines) : "",
                         account: account,
                         onStart: auto, reconnect: reconnect)
-                    if let original { s.id = original.id }
-                    if page == .shares, let paths = selections[t.key] {
-                        s.folders = paths
-                        s.preferred = paths.last ?? ""
-                    } else if page != .shares || original?.target.key == t.key {
-                        s.folders = folders
-                        s.preferred = preferred
-                    }
-                    if !parsed.folder.isEmpty && !s.folders.contains(parsed.folder) {
-                        s.folders.append(parsed.folder)
-                        s.preferred = parsed.folder
-                    }
+                    if let original, page != .shares { s.id = original.id }
                     return s
                 }
                 try Task.checkCancellation()
-                try await model.save(changes, credential: new, replace: replace, connectNow: page == .shares)
+                try await model.save(
+                    changes, credential: new, replace: replace, connectNow: page == .shares || original == nil,
+                    removing: removedIDs)
                 temporary = nil
                 password = ""
                 dismiss()
