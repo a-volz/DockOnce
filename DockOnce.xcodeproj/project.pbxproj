@@ -1,0 +1,390 @@
+{
+  "archiveVersion": "1",
+  "classes": {},
+  "objectVersion": "56",
+  "objects": {
+    "7D1043473D55BFA90E8530D3": {
+      "isa": "PBXFileReference",
+      "explicitFileType": "wrapper.application",
+      "path": "DockOnce.app",
+      "sourceTree": "BUILT_PRODUCTS_DIR"
+    },
+    "0F940B26FD5B6B932672DB9E": {
+      "isa": "PBXFileReference",
+      "path": "Sources/App/Coordinator.swift",
+      "sourceTree": "<group>",
+      "lastKnownFileType": "sourcecode.swift"
+    },
+    "049D8B46B32B9A24469D8F65": {
+      "isa": "PBXFileReference",
+      "path": "Sources/App/Diagnostics.swift",
+      "sourceTree": "<group>",
+      "lastKnownFileType": "sourcecode.swift"
+    },
+    "AA81450486E398A7BFA607BA": {
+      "isa": "PBXFileReference",
+      "path": "Sources/App/Discovery.swift",
+      "sourceTree": "<group>",
+      "lastKnownFileType": "sourcecode.swift"
+    },
+    "3610000B6AB7920415734EA9": {
+      "isa": "PBXFileReference",
+      "path": "Sources/App/DockOnce.swift",
+      "sourceTree": "<group>",
+      "lastKnownFileType": "sourcecode.swift"
+    },
+    "E31F158D888436AF8BF08281": {
+      "isa": "PBXFileReference",
+      "path": "Sources/App/Editor.swift",
+      "sourceTree": "<group>",
+      "lastKnownFileType": "sourcecode.swift"
+    },
+    "B2A5F3A82BED4027F43E9C9C": {
+      "isa": "PBXFileReference",
+      "path": "Sources/App/ShareListing.swift",
+      "sourceTree": "<group>",
+      "lastKnownFileType": "sourcecode.swift"
+    },
+    "6205A71D665DD90132C3F2E0": {
+      "isa": "PBXFileReference",
+      "path": "Sources/Core/Model.swift",
+      "sourceTree": "<group>",
+      "lastKnownFileType": "sourcecode.swift"
+    },
+    "AA2EDBA973C2E68D80959FEA": {
+      "isa": "PBXFileReference",
+      "path": "Sources/Core/Mount.swift",
+      "sourceTree": "<group>",
+      "lastKnownFileType": "sourcecode.swift"
+    },
+    "C5342228B8D307612E0155DC": {
+      "isa": "PBXFileReference",
+      "path": "Sources/Core/Storage.swift",
+      "sourceTree": "<group>",
+      "lastKnownFileType": "sourcecode.swift"
+    },
+    "09D0773DD5CB1CFE62DF1A89": {
+      "isa": "PBXFileReference",
+      "path": "Sources/Native/Shares.m",
+      "sourceTree": "<group>",
+      "lastKnownFileType": "sourcecode.c.objc"
+    },
+    "A0402A90995A8A36C50247E8": {
+      "isa": "PBXFileReference",
+      "path": "Sources/Native/Shares.h",
+      "sourceTree": "<group>",
+      "lastKnownFileType": "sourcecode.c.h"
+    },
+    "E8E5628CBE1819250F85CEE4": {
+      "isa": "PBXFileReference",
+      "path": "Resources/AppIcon.icon",
+      "sourceTree": "<group>",
+      "lastKnownFileType": "folder.iconcomposer.icon"
+    },
+    "67F7F53A8D2BE5C89482C9BB": {
+      "isa": "PBXFileReference",
+      "path": "Resources/DockOnce-D2Template.png",
+      "sourceTree": "<group>",
+      "lastKnownFileType": "image.png"
+    },
+    "5B21BCFB6BC9C9FB619838C1": {
+      "isa": "PBXFileReference",
+      "path": "Resources/DockOnce-D2Template@2x.png",
+      "sourceTree": "<group>",
+      "lastKnownFileType": "image.png"
+    },
+    "37FE85B95384A44D3D5AF10C": {
+      "isa": "PBXFileReference",
+      "path": "Resources/Sparkle-LICENSE.txt",
+      "sourceTree": "<group>",
+      "lastKnownFileType": "text"
+    },
+    "429D0230C59596BAEA6CC819": {
+      "isa": "PBXFileReference",
+      "path": "Resources/Info.plist",
+      "sourceTree": "<group>",
+      "lastKnownFileType": "text.plist.xml"
+    },
+    "32A7DC763103019710934D4B": {
+      "isa": "PBXFileReference",
+      "path": "Resources/DockOnce.entitlements",
+      "sourceTree": "<group>",
+      "lastKnownFileType": "text.plist.entitlements"
+    },
+    "8316EC4383F850FAE818CDCA": {
+      "isa": "PBXFileReference",
+      "path": "Vendor/Sparkle.xcframework",
+      "sourceTree": "<group>",
+      "lastKnownFileType": "wrapper.xcframework"
+    },
+    "B28B7AF69320201D1CF206EB": {
+      "isa": "PBXGroup",
+      "children": [
+        "0F940B26FD5B6B932672DB9E",
+        "049D8B46B32B9A24469D8F65",
+        "AA81450486E398A7BFA607BA",
+        "3610000B6AB7920415734EA9",
+        "E31F158D888436AF8BF08281",
+        "B2A5F3A82BED4027F43E9C9C",
+        "6205A71D665DD90132C3F2E0",
+        "AA2EDBA973C2E68D80959FEA",
+        "C5342228B8D307612E0155DC",
+        "09D0773DD5CB1CFE62DF1A89",
+        "A0402A90995A8A36C50247E8",
+        "E8E5628CBE1819250F85CEE4",
+        "67F7F53A8D2BE5C89482C9BB",
+        "5B21BCFB6BC9C9FB619838C1",
+        "37FE85B95384A44D3D5AF10C",
+        "429D0230C59596BAEA6CC819",
+        "32A7DC763103019710934D4B",
+        "8316EC4383F850FAE818CDCA",
+        "7D1043473D55BFA90E8530D3"
+      ],
+      "sourceTree": "<group>"
+    },
+    "8A781A4C833E3FEC10C42078": {
+      "isa": "PBXBuildFile",
+      "fileRef": "0F940B26FD5B6B932672DB9E"
+    },
+    "A3719B281A73CDD4C83F9994": {
+      "isa": "PBXBuildFile",
+      "fileRef": "049D8B46B32B9A24469D8F65"
+    },
+    "5847A9F347B67DB98512AD6E": {
+      "isa": "PBXBuildFile",
+      "fileRef": "AA81450486E398A7BFA607BA"
+    },
+    "F2DA65F70BBA8AD2FE78F273": {
+      "isa": "PBXBuildFile",
+      "fileRef": "3610000B6AB7920415734EA9"
+    },
+    "BD4EF8A617F13785DAC06475": {
+      "isa": "PBXBuildFile",
+      "fileRef": "E31F158D888436AF8BF08281"
+    },
+    "6FB0BA8B2AF36488C3E70C11": {
+      "isa": "PBXBuildFile",
+      "fileRef": "B2A5F3A82BED4027F43E9C9C"
+    },
+    "8F92AD2C16718BB808D32710": {
+      "isa": "PBXBuildFile",
+      "fileRef": "6205A71D665DD90132C3F2E0"
+    },
+    "2A3A068A94E9E4A81627DE09": {
+      "isa": "PBXBuildFile",
+      "fileRef": "AA2EDBA973C2E68D80959FEA"
+    },
+    "F98B220E728A9FA65EBAFABD": {
+      "isa": "PBXBuildFile",
+      "fileRef": "C5342228B8D307612E0155DC"
+    },
+    "3D43B5B3A6D61FEED9020A31": {
+      "isa": "PBXBuildFile",
+      "fileRef": "09D0773DD5CB1CFE62DF1A89"
+    },
+    "2EB56BE3C2D93CDAB0C52E67": {
+      "isa": "PBXSourcesBuildPhase",
+      "files": [
+        "8A781A4C833E3FEC10C42078",
+        "A3719B281A73CDD4C83F9994",
+        "5847A9F347B67DB98512AD6E",
+        "F2DA65F70BBA8AD2FE78F273",
+        "BD4EF8A617F13785DAC06475",
+        "6FB0BA8B2AF36488C3E70C11",
+        "8F92AD2C16718BB808D32710",
+        "2A3A068A94E9E4A81627DE09",
+        "F98B220E728A9FA65EBAFABD",
+        "3D43B5B3A6D61FEED9020A31"
+      ],
+      "buildActionMask": "2147483647",
+      "runOnlyForDeploymentPostprocessing": "0"
+    },
+    "FCBF1FC37CB6E28CC7D0BAB0": {
+      "isa": "PBXBuildFile",
+      "fileRef": "E8E5628CBE1819250F85CEE4"
+    },
+    "C6667A5227CFF1D7D64A70B1": {
+      "isa": "PBXBuildFile",
+      "fileRef": "67F7F53A8D2BE5C89482C9BB"
+    },
+    "1D9799D96D0F9614BCBD4E50": {
+      "isa": "PBXBuildFile",
+      "fileRef": "5B21BCFB6BC9C9FB619838C1"
+    },
+    "8E8F848377F5E3BA0054B202": {
+      "isa": "PBXBuildFile",
+      "fileRef": "37FE85B95384A44D3D5AF10C"
+    },
+    "87DF60DE337FB58864343E39": {
+      "isa": "PBXResourcesBuildPhase",
+      "files": [
+        "FCBF1FC37CB6E28CC7D0BAB0",
+        "C6667A5227CFF1D7D64A70B1",
+        "1D9799D96D0F9614BCBD4E50",
+        "8E8F848377F5E3BA0054B202"
+      ],
+      "buildActionMask": "2147483647",
+      "runOnlyForDeploymentPostprocessing": "0"
+    },
+    "4B17AF5E274C8DFC91D419A9": {
+      "isa": "PBXBuildFile",
+      "fileRef": "8316EC4383F850FAE818CDCA"
+    },
+    "AF39DD055C3EF8226FBE929D": {
+      "isa": "PBXFrameworksBuildPhase",
+      "files": [
+        "4B17AF5E274C8DFC91D419A9"
+      ],
+      "buildActionMask": "2147483647",
+      "runOnlyForDeploymentPostprocessing": "0"
+    },
+    "CFFF27C96089B93150F3553B": {
+      "isa": "PBXBuildFile",
+      "fileRef": "8316EC4383F850FAE818CDCA",
+      "settings": {
+        "ATTRIBUTES": [
+          "CodeSignOnCopy",
+          "RemoveHeadersOnCopy"
+        ]
+      }
+    },
+    "F84E2E2DADD87384FB55F258": {
+      "isa": "PBXCopyFilesBuildPhase",
+      "name": "Embed Frameworks",
+      "files": [
+        "CFFF27C96089B93150F3553B"
+      ],
+      "buildActionMask": "2147483647",
+      "dstPath": "",
+      "dstSubfolderSpec": "10",
+      "runOnlyForDeploymentPostprocessing": "0"
+    },
+    "89E1FD6268CC0F221A2BE178": {
+      "isa": "XCBuildConfiguration",
+      "name": "Debug",
+      "buildSettings": {
+        "SDKROOT": "macosx",
+        "MACOSX_DEPLOYMENT_TARGET": "15.0",
+        "SWIFT_VERSION": "6.0",
+        "SWIFT_TREAT_WARNINGS_AS_ERRORS": "YES",
+        "ARCHS": "arm64 x86_64",
+        "ONLY_ACTIVE_ARCH": "NO",
+        "SWIFT_OPTIMIZATION_LEVEL": "-Onone",
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS": "DEBUG",
+        "ENABLE_USER_SCRIPT_SANDBOXING": "YES",
+        "DEBUG_INFORMATION_FORMAT": "dwarf-with-dsym",
+        "CLANG_ENABLE_MODULES": "YES"
+      }
+    },
+    "E6DE6C99132752C914FEF632": {
+      "isa": "XCBuildConfiguration",
+      "name": "Release",
+      "buildSettings": {
+        "SDKROOT": "macosx",
+        "MACOSX_DEPLOYMENT_TARGET": "15.0",
+        "SWIFT_VERSION": "6.0",
+        "SWIFT_TREAT_WARNINGS_AS_ERRORS": "YES",
+        "ARCHS": "arm64 x86_64",
+        "ONLY_ACTIVE_ARCH": "NO",
+        "SWIFT_OPTIMIZATION_LEVEL": "-O",
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS": "",
+        "ENABLE_USER_SCRIPT_SANDBOXING": "YES",
+        "DEBUG_INFORMATION_FORMAT": "dwarf-with-dsym",
+        "CLANG_ENABLE_MODULES": "YES"
+      }
+    },
+    "FBD3510CED826C9DAA696E48": {
+      "isa": "XCConfigurationList",
+      "buildConfigurations": [
+        "89E1FD6268CC0F221A2BE178",
+        "E6DE6C99132752C914FEF632"
+      ],
+      "defaultConfigurationIsVisible": "0",
+      "defaultConfigurationName": "Release"
+    },
+    "7082CC0B6FC1282FCEABD07A": {
+      "isa": "XCBuildConfiguration",
+      "name": "Debug",
+      "buildSettings": {
+        "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
+        "PRODUCT_NAME": "DockOnce",
+        "PRODUCT_BUNDLE_IDENTIFIER": "com.andreasvolz.DockOnce",
+        "DEVELOPMENT_TEAM": "UY3CQ293MZ",
+        "CODE_SIGN_STYLE": "Automatic",
+        "CODE_SIGN_ENTITLEMENTS": "Resources/DockOnce.entitlements",
+        "ENABLE_HARDENED_RUNTIME": "YES",
+        "INFOPLIST_FILE": "Resources/Info.plist",
+        "LD_RUNPATH_SEARCH_PATHS": "$(inherited) @executable_path/../Frameworks",
+        "MARKETING_VERSION": "1.0.0",
+        "CURRENT_PROJECT_VERSION": "10",
+        "CLANG_ENABLE_OBJC_ARC": "YES",
+        "SWIFT_OBJC_BRIDGING_HEADER": "Sources/Native/Shares.h"
+      }
+    },
+    "639A7CA24D39909E713B47F7": {
+      "isa": "XCBuildConfiguration",
+      "name": "Release",
+      "buildSettings": {
+        "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
+        "PRODUCT_NAME": "DockOnce",
+        "PRODUCT_BUNDLE_IDENTIFIER": "com.andreasvolz.DockOnce",
+        "DEVELOPMENT_TEAM": "UY3CQ293MZ",
+        "CODE_SIGN_STYLE": "Automatic",
+        "CODE_SIGN_ENTITLEMENTS": "Resources/DockOnce.entitlements",
+        "ENABLE_HARDENED_RUNTIME": "YES",
+        "INFOPLIST_FILE": "Resources/Info.plist",
+        "LD_RUNPATH_SEARCH_PATHS": "$(inherited) @executable_path/../Frameworks",
+        "MARKETING_VERSION": "1.0.0",
+        "CURRENT_PROJECT_VERSION": "10",
+        "CLANG_ENABLE_OBJC_ARC": "YES",
+        "SWIFT_OBJC_BRIDGING_HEADER": "Sources/Native/Shares.h"
+      }
+    },
+    "DBC1F132A3B6D94B1DF33607": {
+      "isa": "XCConfigurationList",
+      "buildConfigurations": [
+        "7082CC0B6FC1282FCEABD07A",
+        "639A7CA24D39909E713B47F7"
+      ],
+      "defaultConfigurationIsVisible": "0",
+      "defaultConfigurationName": "Release"
+    },
+    "0E8A3AD980EC179856012B7E": {
+      "isa": "PBXNativeTarget",
+      "buildConfigurationList": "DBC1F132A3B6D94B1DF33607",
+      "buildPhases": [
+        "2EB56BE3C2D93CDAB0C52E67",
+        "87DF60DE337FB58864343E39",
+        "AF39DD055C3EF8226FBE929D",
+        "F84E2E2DADD87384FB55F258"
+      ],
+      "buildRules": [],
+      "dependencies": [],
+      "name": "DockOnce",
+      "productName": "DockOnce",
+      "productReference": "7D1043473D55BFA90E8530D3",
+      "productType": "com.apple.product-type.application"
+    },
+    "98F54143AB4E86B28C3AFEE0": {
+      "isa": "PBXProject",
+      "attributes": {
+        "BuildIndependentTargetsInParallel": "YES"
+      },
+      "buildConfigurationList": "FBD3510CED826C9DAA696E48",
+      "compatibilityVersion": "Xcode 14.0",
+      "developmentRegion": "de",
+      "knownRegions": [
+        "de",
+        "en",
+        "Base"
+      ],
+      "mainGroup": "B28B7AF69320201D1CF206EB",
+      "projectDirPath": "",
+      "projectRoot": "",
+      "targets": [
+        "0E8A3AD980EC179856012B7E"
+      ]
+    }
+  },
+  "rootObject": "98F54143AB4E86B28C3AFEE0"
+}

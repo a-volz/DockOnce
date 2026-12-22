@@ -1,0 +1,685 @@
+import AppKit
+import Network
+import Security
+import ServiceManagement
+import Sparkle
+import SwiftUI
+
+enum Stage: Equatable {
+    case idle, waiting, queued, connecting, online, uncertain, disconnecting
+    case failed(Issue)
+    var label: String {
+        switch self {
+        case .idle: "Getrennt"
+        case .waiting: "Wartet auf Netz"
+        case .queued: "Vorgemerkt"
+        case .connecting: "Verbindet …"
+        case .online: "Verbunden"
+        case .uncertain: "Verbindung unklar"
+        case .disconnecting: "Trennt …"
+        case .failed(let issue): issue == .auth || issue == .account ? "Anmeldung nötig" : issue.message
+        }
+    }
+}
+@MainActor private final class UpdateEvents: NSObject, SPUUpdaterDelegate {
+    func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
+        Coordinator.shared.stop()
+    }
+    func updater(
+        _ updater: SPUUpdater, shouldPostponeRelaunchForUpdate item: SUAppcastItem,
+        untilInvokingBlock installHandler: @escaping () -> Void
+    ) -> Bool {
+        let c = Coordinator.shared
+        guard c.busyForUpdate else { return false }
+        Task {
+            while c.busyForUpdate { try? await Task.sleep(for: .seconds(1)) }
+            installHandler()
+        }
+        return true
+    }
+}
+struct EditorID: Identifiable {
+    let id = UUID()
+    var share: Share?
+}
+@MainActor @Observable final class Coordinator {
+    static let shared = Coordinator()
+    let vault = Vault()
+    private let store: Store
+    private let mountVolume: @MainActor (Target, Secret?) async throws -> [String]
+    private let snapshot: @Sendable () -> [Volume]
+    init(
+        store: Store = Store(), snapshot: @escaping @Sendable () -> [Volume] = Volumes.snapshot,
+        mountVolume: @escaping @MainActor (Target, Secret?) async throws -> [String] = {
+            try await Mount().run($0, secret: $1)
+        }
+    ) {
+        self.store = store
+        self.snapshot = snapshot
+        self.mountVolume = mountVolume
+    }
+    private func scan() async -> [Volume] {
+        let read = snapshot
+        return await Task.detached { read() }.value
+    }
+    var config = Config()
+    var volumes = [Volume]()
+    var state = [UUID: Stage]()
+    var next = [UUID: Date]()
+    var users = [UUID: String]()
+    var problem: String?
+    var readOnly = false
+    var online = false
+    var selection: UUID?
+    var editor: EditorID?
+    let discovery = Discovery()
+    var login = SMAppService.mainApp.status
+    var updater: SPUStandardUpdaterController?
+    private let events = UpdateEvents()
+    var busyForUpdate: Bool {
+        isSaving || editor != nil || !active.isEmpty || state.values.contains(.disconnecting)
+    }
+    var isSaving = false
+    private var stopped = false
+    private var loaded = false
+    private var monitors = [NSObjectProtocol]()
+    private let network = NWPathMonitor()
+    private var queue = [UUID]()
+    private var active = [UUID: Task<Void, Never>]()
+    private var retryTimer: Task<Void, Never>?
+    private var scheduled: ContinuousClock.Instant?
+    private var deadlines = [UUID: ContinuousClock.Instant]()
+    private var pathChange: Task<Void, Never>?
+    private var lastPath: NWPath?
+
+    private var generations = [UUID: UUID]()
+    private var counts = [UUID: Int]()
+    private var attempted = Set<UUID>()
+    private var established = Set<UUID>()
+    private var uncertain = Set<UUID>()
+    private var probes = [UUID: Task<Void, Never>]()
+    private var reserved = Set<String>()
+    private var scanning = false
+    private var rescan = false
+    private var resumeAfterScan = false
+    var showWindow: (() -> Void)?
+    var items: [Share] { config.items }
+    var connected: Int { items.filter { mounted($0) != nil }.count }
+    func stage(_ s: Share) -> Stage { state[s.id] ?? .idle }
+    func label(_ s: Share) -> String {
+        if stage(s) == .idle && (config.suspended || config.paused.contains(s.id)) { return "Pausiert" }
+        if case .failed = stage(s), next[s.id] != nil { return "Wartet auf Verbindung" }
+        return stage(s).label
+    }
+    func statusIcon(_ s: Share) -> String {
+        switch stage(s) {
+        case .online: "checkmark.circle.fill"
+        case .connecting, .queued, .disconnecting, .waiting: "clock"
+        case .failed, .uncertain: "exclamationmark.triangle"
+        default: "circle"
+        }
+    }
+    func lookup(_ id: UUID) -> Share? { items.first { $0.id == id } }
+    func mounted(_ s: Share) -> Volume? {
+        let matches = volumes.filter { $0.target.key == s.target.key }
+        guard matches.count == 1, let v = matches.first else { return nil }
+        if let u = v.user, !u.isEmpty {
+            let expected = s.account.map { users[$0] ?? "" } ?? "guest"
+            if expected.isEmpty || !Self.sameUser(u, expected) { return nil }
+        }
+        return v
+    }
+    static func sameUser(_ a: String, _ b: String) -> Bool {
+        a.replacingOccurrences(of: ";", with: "\\").lowercased()
+            == b.replacingOccurrences(of: ";", with: "\\").lowercased()
+    }
+    func isBlocked(_ s: Share) -> Bool { s.account.map(config.blocked.contains) ?? false }
+    func window(_ share: Share? = nil) {
+        if let share { selection = share.id }
+        showWindow?()
+    }
+    func edit(_ s: Share? = nil) {
+        window(s)
+        if editor == nil { editor = EditorID(share: s) }
+    }
+    func start() {
+        guard !loaded else { return }
+        loaded = true
+        do {
+            config = try store.read()
+            var sid: SecuritySessionId = 0
+            _ = SessionGetInfo(SecuritySessionId.max, &sid, nil)
+            let session = "\(sid)-\(Self.boot())"
+            config.begin(session)
+            selection = items.first?.id
+        } catch {
+            readOnly = true
+            problem = Issue.configuration.message
+        }
+        if let feed = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String,
+            let url = URL(string: feed), url.scheme == "https", url.host != nil,
+            let key = Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") as? String,
+            Data(base64Encoded: key)?.count == 32
+        {
+            updater = SPUStandardUpdaterController(
+                startingUpdater: true, updaterDelegate: events, userDriverDelegate: nil)
+        }
+        let nc = NSWorkspace.shared.notificationCenter
+        for n in [
+            NSWorkspace.didWakeNotification, NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification,
+            NSWorkspace.sessionDidBecomeActiveNotification,
+        ] {
+            monitors.append(
+                nc.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in
+                    Task { @MainActor in
+                        self?.refresh(
+                            resume: n == NSWorkspace.didWakeNotification
+                                || n == NSWorkspace.sessionDidBecomeActiveNotification)
+                    }
+                })
+        }
+        network.pathUpdateHandler = { [weak self] path in
+            Task { @MainActor in
+                guard let self, !self.stopped else { return }
+                guard self.lastPath != path else { return }
+                self.lastPath = path
+                self.pathChange?.cancel()
+                self.online = path.status == .satisfied
+                for s in self.items where self.mounted(s) != nil { self.uncertain.insert(s.id) }
+                if !self.online {
+                    self.refresh()
+                    return
+                }
+                self.pathChange = Task { [weak self] in
+                    try? await Task.sleep(for: .milliseconds(750))
+                    if !Task.isCancelled { self?.refresh(resume: true) }
+                }
+            }
+        }
+        Task {
+            await loadUsers()
+            network.start(queue: DispatchQueue(label: "DockOnce.Net"))
+            refresh()
+        }
+    }
+    private static func boot() -> Int {
+        var time = timeval()
+        var size = MemoryLayout<timeval>.size
+        sysctlbyname("kern.boottime", &time, &size, nil, 0)
+        return time.tv_sec
+    }
+    func stop() {
+        stopped = true
+        network.cancel()
+        retryTimer?.cancel()
+        pathChange?.cancel()
+        discovery.stop()
+        discovery.endRecheck()
+        for s in items {
+            cancel(s.id)
+            probes[s.id]?.cancel()
+        }
+        monitors.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
+    }
+    func loadUsers() async {
+        for (id, server) in config.retained ?? [:] {
+            if let info = try? await vault.read(id, server: server) { users[id] = info.user }
+        }
+        var loadedAccounts = Set<UUID>()
+        for s in items {
+            if let id = s.account, loadedAccounts.insert(id).inserted,
+                let info = try? await vault.read(id, server: s.target.server)
+            {
+                users[id] = info.user
+            }
+        }
+    }
+    var loginBusy = false
+    var loginIssue: String?
+
+    // Consume this default once, even when macOS requires approval or registration fails.
+    func needsInitialLoginRegistration(_ defaults: UserDefaults) -> Bool {
+        let key = "didInitializeLoginItem"
+        guard !defaults.bool(forKey: key) else { return false }
+        defaults.set(true, forKey: key)
+        return login == .notRegistered
+    }
+
+    func setLogin(_ enable: Bool) {
+        guard !loginBusy else { return }
+        loginBusy = true
+        loginIssue = nil
+        Task {
+            defer { loginBusy = false }
+            do {
+                if enable {
+                    try SMAppService.mainApp.register()
+                } else {
+                    try await SMAppService.mainApp.unregister()
+                }
+            } catch {
+                loginIssue = "Das Anmeldeobjekt konnte nicht geändert werden."
+            }
+            login = SMAppService.mainApp.status
+        }
+    }
+    func updates() {
+        if let updater {
+            NSApp.activate()
+            updater.checkForUpdates(nil)
+        }
+    }
+    @discardableResult private func apply(_ value: Config) -> Bool {
+        guard !readOnly else { return false }
+        if config == value { return true }
+        do {
+            try store.write(value)
+            config = value
+            return true
+        } catch {
+            problem = Issue.configuration.message
+            return false
+        }
+    }
+    func refresh(resume: Bool = false) {
+        guard !stopped else { return }
+        resumeAfterScan = resumeAfterScan || resume
+        if scanning {
+            rescan = true
+            return
+        }
+        scanning = true
+        Task {
+            let result = await scan()
+            guard !stopped else { return }
+            if volumes != result { volumes = result }
+            let wake = resumeAfterScan
+            resumeAfterScan = false
+            scanning = false
+            for s in items { reconcile(s, wake: wake) }
+            if rescan {
+                rescan = false
+                refresh()
+            }
+        }
+    }
+    func reconcile(_ s: Share, wake: Bool) {
+        let id = s.id
+        guard active[id] == nil, stage(s) != .disconnecting, !stopped else { return }
+        if mounted(s) != nil {
+            if stage(s) == .failed(.busy) { return }
+            if deadlines[id] != nil || queue.contains(id) { cancel(id) }
+            established.insert(id)
+            counts[id] = 0
+            attempted.insert(id)
+            if !online || uncertain.contains(id) {
+                state[id] = .uncertain
+                if online && !config.suspended && !config.paused.contains(id) { probe(s) }
+            } else {
+                state[id] = .online
+            }
+            return
+        }
+        probes.removeValue(forKey: id)?.cancel()
+        uncertain.remove(id)
+        if volumes.contains(where: { $0.target.key == s.target.key }) {
+            state[id] = .failed(.conflict)
+            return
+        }
+        if established.remove(id) != nil || stage(s) == .failed(.busy) { state[id] = .idle }
+        if isBlocked(s) {
+            state[id] = .failed(.auth)
+            return
+        }
+        guard config.wants(s), !readOnly else {
+            if stage(s) == .online || stage(s) == .waiting || stage(s) == .uncertain { state[id] = .idle }
+            return
+        }
+        if stage(s) == .failed(.conflict), deadlines[id] == nil {
+            state[id] = .idle
+        }
+        if case .failed = stage(s), deadlines[id] == nil { return }
+        if !online {
+            clearRetry(id)
+            queue.removeAll { $0 == id }
+            state[id] = .waiting
+            return
+        }
+        if deadlines[id] != nil {
+            guard wake else { return }
+            clearRetry(id)
+        }
+        if !attempted.contains(id) || s.reconnect || stage(s) == .failed(.locked) {
+            enqueue(s)
+        } else if stage(s) == .waiting {
+            state[id] = .idle
+        }
+    }
+    // A one-shot TCP check after a network interruption, never a repeating NAS ping.
+    private func probe(_ s: Share) {
+        guard probes[s.id] == nil, let port = NWEndpoint.Port(rawValue: UInt16(s.target.port)) else { return }
+        let connection = NWConnection(host: .init(s.target.host), port: port, using: .tcp)
+        let token = UUID()
+        generations[s.id] = token
+        connection.stateUpdateHandler = { [weak self] state in
+            if case .ready = state {
+                Task { @MainActor in
+                    guard let self, self.generations[s.id] == token, self.online, self.mounted(s) != nil else {
+                        return
+                    }
+                    self.uncertain.remove(s.id)
+                    self.state[s.id] = .online
+                    self.probes.removeValue(forKey: s.id)?.cancel()
+                }
+            }
+        }
+        connection.start(queue: .global(qos: .utility))
+        probes[s.id] = Task {
+            try? await Task.sleep(for: .seconds(5))
+            connection.cancel()
+            if !Task.isCancelled { probes[s.id] = nil }
+        }
+    }
+    func check(_ s: Share) {
+        uncertain.insert(s.id)
+        probe(s)
+        refresh()
+    }
+    func connect(_ s: Share) {
+        guard !isBlocked(s), !readOnly, active[s.id] == nil, stage(s) != .disconnecting else { return }
+        var change = config
+        change.paused.remove(s.id)
+        change.manual.insert(s.id)
+        guard apply(change) else { return }
+        cancel(s.id)
+        counts[s.id] = 0
+        attempted.remove(s.id)
+        state[s.id] = .idle
+        if mounted(s) != nil {
+            reconcile(s, wake: true)
+            return
+        }
+        if online { enqueue(s) } else { state[s.id] = .waiting }
+    }
+    func all() {
+        if config.suspended { suspend(false) }
+        for s in items where !isBlocked(s) { connect(s) }
+    }
+    func suspend(_ flag: Bool) {
+        var change = config
+        change.suspended = flag
+        guard apply(change) else { return }
+        for s in items where mounted(s) == nil {
+            cancel(s.id)
+            state[s.id] = .idle
+        }
+        refresh(resume: true)
+    }
+    func pause(_ s: Share, unmount: Bool = false) {
+        var change = config
+        change.paused.insert(s.id)
+        change.manual.remove(s.id)
+        guard apply(change) else { return }
+        cancel(s.id)
+        state[s.id] = .idle
+        guard unmount, let volume = mounted(s) else {
+            refresh()
+            return
+        }
+        state[s.id] = .disconnecting
+        Task {
+            do {
+                try await Volumes.unmount(volume)
+                state[s.id] = .idle
+            } catch { state[s.id] = .failed(.busy) }
+            refresh()
+        }
+    }
+    private func cancel(_ id: UUID) {
+        generations[id] = nil
+        queue.removeAll { $0 == id }
+        clearRetry(id)
+        probes.removeValue(forKey: id)?.cancel()
+        active.removeValue(forKey: id)?.cancel()
+    }
+    func reserve(_ server: String) throws {
+        guard reserved.count + active.count < 2, !reserved.contains(server),
+            !active.keys.contains(where: { lookup($0)?.target.server == server })
+        else { throw Issue.busy }
+        reserved.insert(server)
+    }
+    func release(_ server: String) {
+        reserved.remove(server)
+        pump()
+    }
+    private func enqueue(_ s: Share) {
+        if active[s.id] == nil && !queue.contains(s.id) {
+            queue.append(s.id)
+            state[s.id] = .queued
+        }
+        pump()
+    }
+    private func pump() {
+        guard !stopped, online else { return }
+        while active.count + reserved.count < 2 {
+            let held = Set(active.keys.compactMap { lookup($0)?.target.server }).union(reserved)
+            guard let i = queue.firstIndex(where: { !held.contains(lookup($0)?.target.server ?? "") }) else {
+                break
+            }
+            let id = queue.remove(at: i)
+            guard let s = lookup(id), !isBlocked(s), !config.paused.contains(id) else { continue }
+            let gen = UUID()
+            generations[id] = gen
+            state[id] = .connecting
+            attempted.insert(id)
+            active[id] = Task {
+                var failure: Issue?
+                do {
+                    var secret: Secret?
+                    if let account = s.account {
+                        secret = try await vault.read(account, server: s.target.server)
+                        users[account] = secret?.user
+                    }
+                    try Task.checkCancellation()
+                    let before = await scan()
+                    if !before.contains(where: { $0.target.key == s.target.key }) {
+                        _ = try await mountVolume(s.target, secret)
+                    }
+                } catch { failure = (error as? Issue) ?? .cancelled }
+                let actual = await scan()
+                guard generations[id] == gen else {
+                    refresh()
+                    pump()
+                    return
+                }
+                active[id] = nil
+                volumes = actual
+                if mounted(s) != nil {
+                    state[id] = .online
+                    reconcile(s, wake: false)
+                } else {
+                    failed(s, failure ?? .conflict)
+                }
+                pump()
+            }
+        }
+    }
+    private func failed(_ s: Share, _ issue: Issue) {
+        let id = s.id
+        state[id] = .failed(issue)
+        if issue == .auth || issue == .account, let a = s.account {
+            var change = config
+            change.blocked.insert(a)
+            if !apply(change) { config.blocked.insert(a) }
+            for item in items where item.account == a && mounted(item) == nil {
+                cancel(item.id)
+                state[item.id] = .failed(issue)
+            }
+            return
+        }
+        let count = counts[id] ?? 0
+        guard config.wants(s), let delay = Retry.delay(count, for: issue, automatic: s.reconnect) else { return }
+        if issue == .locked { attempted.remove(id) }
+        if !online {
+            state[id] = .waiting
+            return
+        }
+        let wait = Double(delay) * Double.random(in: 0.93...1)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(wait))
+        let date = Date().addingTimeInterval(wait)
+        var group = [s]
+        // A transport failure also affects queued shares on the same host and port.
+        // Never propagate account, permissions or path errors to other shares.
+        if issue == .offline || issue == .timeout {
+            let peers = queue.compactMap { lookup($0) }.filter {
+                $0.target.server == s.target.server && $0.reconnect && config.wants($0)
+            }
+            let ids = Set(peers.map(\.id))
+            queue.removeAll { ids.contains($0) }
+            group += peers
+        }
+        for item in group {
+            counts[item.id] = min(count + 1, 5)
+            state[item.id] = .failed(issue)
+            deadlines[item.id] = deadline
+            next[item.id] = date
+        }
+        scheduleRetry()
+    }
+
+    private func clearRetry(_ id: UUID) {
+        guard deadlines.removeValue(forKey: id) != nil else { return }
+        next[id] = nil
+        scheduleRetry()
+    }
+
+    private func scheduleRetry() {
+        guard !stopped else { return }
+        let earliest = deadlines.values.min()
+        guard scheduled != earliest else { return }
+        retryTimer?.cancel()
+        scheduled = earliest
+        guard let earliest else {
+            retryTimer = nil
+            return
+        }
+        retryTimer = Task { [weak self] in
+            do { try await Task.sleep(until: earliest, tolerance: .milliseconds(500), clock: .continuous) } catch
+            { return }
+            guard let self, !Task.isCancelled, self.scheduled == earliest else { return }
+            self.scheduled = nil
+            let now = ContinuousClock.now
+            for (id, deadline) in self.deadlines where deadline <= now {
+                self.deadlines[id] = nil
+                self.next[id] = nil
+                if case .failed = self.state[id] { self.state[id] = .idle }
+            }
+            self.scheduleRetry()
+            self.refresh()
+        }
+    }
+    func save(_ changes: [Share], credential: Secret?, replace: UUID?, connectNow: Bool = false) async throws {
+        guard !isSaving, !readOnly, let first = changes.first else { throw Issue.configuration }
+        isSaving = true
+        defer { isSaving = false }
+        let previous = Set(changes.compactMap { lookup($0.id)?.account })
+        let fresh = credential == nil ? nil : UUID()
+        if let credential, let fresh {
+            guard changes.allSatisfy({ $0.target.server == credential.server }) else { throw Issue.account }
+            try await vault.insert(credential, id: fresh)
+        }
+        var copy = config
+        var affected = Set(changes.map(\.id))
+        if let replace, let fresh {
+            copy.blocked.remove(replace)
+            for i in copy.items.indices where copy.items[i].account == replace {
+                copy.items[i].account = fresh
+                affected.insert(copy.items[i].id)
+            }
+        }
+        for var s in changes {
+            if let fresh { s.account = fresh }
+            if let account = s.account { copy.retained?[account] = nil }
+            if lookup(s.id) == nil, mounted(s) != nil { copy.manual.insert(s.id) }
+            if let old = lookup(s.id), old.target.key != s.target.key {
+                copy.paused.remove(s.id)
+                copy.manual.remove(s.id)
+            }
+            if connectNow {
+                copy.manual.insert(s.id)
+                copy.paused.remove(s.id)
+            }
+            if let i = copy.items.firstIndex(where: { $0.id == s.id }) {
+                copy.items[i] = s
+            } else {
+                copy.items.append(s)
+            }
+        }
+        guard Set(copy.items.map(\.target.key)).count == copy.items.count, apply(copy) else {
+            if let fresh { try? await vault.remove(fresh) }
+            throw Set(copy.items.map(\.target.key)).count == copy.items.count
+                ? Issue.configuration : Issue.duplicate
+        }
+        if let fresh { users[fresh] = credential?.user }
+        selection = first.id
+        for id in affected {
+            cancel(id)
+            attempted.remove(id)
+            counts[id] = 0
+            state[id] = .idle
+        }
+        for id in previous where !items.contains(where: { $0.account == id }) { await discard(id) }
+        refresh()
+    }
+    func discard(_ id: UUID) async {
+        guard !items.contains(where: { $0.account == id }) else { return }
+        do {
+            try await vault.remove(id)
+            users[id] = nil
+            var change = config
+            change.retained?[id] = nil
+            change.blocked.remove(id)
+            if change != config { _ = apply(change) }
+        } catch { problem = "Der Schlüsselbundeintrag konnte nicht entfernt werden." }
+    }
+    func remove(_ s: Share, delete: Bool) {
+        guard !isSaving else { return }
+        var change = config
+        change.items.removeAll { $0.id == s.id }
+        change.paused.remove(s.id)
+        change.manual.remove(s.id)
+        state[s.id] = nil
+        counts[s.id] = nil
+        established.remove(s.id)
+        attempted.remove(s.id)
+        uncertain.remove(s.id)
+        if let a = s.account, !change.items.contains(where: { $0.account == a }) {
+            if change.retained == nil { change.retained = [:] }
+            change.retained?[a] = s.target.server
+        }
+        guard apply(change) else { return }
+        cancel(s.id)
+        selection = items.first?.id
+        if let id = s.account, delete { Task { await discard(id) } }
+        pump()
+    }
+    func open(_ s: Share, folder: String? = nil) {
+        guard let volume = mounted(s) else { return }
+        Task {
+            do {
+                let relative = folder ?? s.preferred
+                // Let Finder handle the mounted SMB location. The sandbox need not read /Volumes.
+                guard relative.isEmpty || Target.validPath(relative),
+                    (await scan()).contains(volume), mounted(s) == volume
+                else { throw Issue.folder }
+                let destination =
+                    relative.isEmpty
+                    ? volume.target.url : volume.target.url.appending(path: relative, directoryHint: .isDirectory)
+                guard NSWorkspace.shared.open(destination) else { throw Issue.folder }
+            } catch {
+                problem = Issue.folder.message
+                window(s)
+            }
+        }
+    }
+}

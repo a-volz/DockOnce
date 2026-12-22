@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+<linearGradient id="paint0" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F8FAFA"/><stop offset="0.25" stop-color="#F9FAFA"/><stop offset="0.5" stop-color="#EFF3F3"/><stop offset="0.75" stop-color="#FFFFFF"/><stop offset="1" stop-color="#FFFFFF"/></linearGradient>
+</defs>
+<path opacity="1" fill="url(#paint0)" fill-rule="evenodd" d="M243.227526521 629.003478838 C260.98907193499997 569.04017193 319.973937225 547.29147855 409.756635375 644.18258425 C340 501 240 529 243.227526521 629.003478838 Z"/>
+<g transform="translate(1024 0) scale(-1 1)"><path opacity="1" fill="url(#paint0)" fill-rule="evenodd" d="M243.227526521 629.003478838 C260.98907193499997 569.04017193 319.973937225 547.29147855 409.756635375 644.18258425 C340 501 240 529 243.227526521 629.003478838 Z"/>
+</g></svg>

@@ -1,0 +1,142 @@
+{
+  "color-space-for-untagged-svg-colors": "display-p3",
+  "fill": {
+    "linear-gradient": [
+      "extended-srgb:0.00000,0.83922,0.79608,1.00000",
+      "extended-srgb:0.00000,0.23922,0.29020,1.00000"
+    ]
+  },
+  "groups": [
+    {
+      "name": "Halt",
+      "layers": [
+        {
+          "name": "Schnitt",
+          "hidden-specializations": [
+            {
+              "appearance": "dark",
+              "value": true
+            }
+          ],
+          "image-name": "Schnitt.svg",
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "extended-srgb:0.09804,0.21961,0.23922,1.00000",
+                  "extended-srgb:0.08235,0.20000,0.22353,1.00000"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Halt",
+          "image-name": "Halt.svg"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0
+      },
+      "specular": false,
+      "translucency": {
+        "enabled": false,
+        "value": 0.12
+      }
+    },
+    {
+      "name": "Anker",
+      "layers": [
+        {
+          "name": "Anker",
+          "image-name": "Anker.svg",
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "extended-srgb:0.58039,1.00000,0.95294,1.00000",
+                  "extended-srgb:0.16471,0.89020,0.87451,1.00000"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.31
+      },
+      "specular": false,
+      "translucency": {
+        "enabled": true,
+        "value": 0.12
+      }
+    },
+    {
+      "name": "Ordner",
+      "layers": [
+        {
+          "name": "Ordner",
+          "image-name": "Ordner.svg",
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "extended-srgb:0.13725,0.26667,0.28627,1.00000",
+                  "extended-srgb:0.05098,0.16078,0.18431,1.00000"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.24
+      },
+      "specular": false,
+      "translucency": {
+        "enabled": false,
+        "value": 0.12
+      }
+    },
+    {
+      "name": "Register",
+      "layers": [
+        {
+          "name": "Register",
+          "image-name": "Register.svg",
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "extended-srgb:0.22745,0.66275,0.65490,1.00000",
+                  "extended-srgb:0.00000,0.19608,0.22745,1.00000"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.25
+      },
+      "specular": false,
+      "translucency": {
+        "enabled": false,
+        "value": 0.12
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  }
+}
