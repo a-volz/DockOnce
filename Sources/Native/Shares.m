@@ -1,79 +1,76 @@
 #import "Shares.h"
-#import <NetFS/NetFSPlugin.h>
-#import <errno.h>
+#include <smb2/smb2.h>
+#include <smb2/libsmb2.h>
+#include <smb2/libsmb2-raw.h>
+#include <smb2/smb2-errors.h>
 
-// Use only the system SMB provider and the NetFS interface from the SDK.
-static NetFSMountInterface_V1 **provider(void) {
-    static NetFSMountInterface_V1 **api;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        NSURL *url = [NSURL fileURLWithPath:@"/System/Library/Filesystems/NetFSPlugins/smb.bundle" isDirectory:YES];
-        CFPlugInRef plugin = CFPlugInCreate(NULL, (__bridge CFURLRef)url);
-        if (!plugin) return;
-        CFArrayRef factories = CFPlugInFindFactoriesForPlugInTypeInPlugIn(kNetFSTypeID, plugin);
-        if (factories && CFArrayGetCount(factories) == 1) {
-            CFUUIDRef factory = CFArrayGetValueAtIndex(factories, 0);
-            IUnknownVTbl **base = CFPlugInInstanceCreate(NULL, factory, kNetFSTypeID);
-            if (base) {
-                (*base)->QueryInterface(base, CFUUIDGetUUIDBytes(kfs_NetFSMountInterfaceID_V1), (void **)&api);
-                (*base)->Release(base);
-            }
-        }
-        if (factories) CFRelease(factories);
-        // Keep the provider loaded for the process lifetime.
-        if (!api) CFRelease(plugin);
-    });
-    return api;
+static int32_t failure(struct smb2_context *ctx, int fallback) {
+    switch ((uint32_t)smb2_get_nterror(ctx)) {
+        case SMB2_STATUS_LOGON_FAILURE:
+        case SMB2_STATUS_WRONG_PASSWORD:
+        case SMB2_STATUS_NO_SUCH_USER:
+        case SMB2_STATUS_PASSWORD_EXPIRED:
+        case SMB2_STATUS_ACCOUNT_DISABLED:
+        case SMB2_STATUS_ACCOUNT_LOCKED_OUT:
+        case SMB2_STATUS_ACCOUNT_RESTRICTION: return EAUTH;
+        case SMB2_STATUS_ACCESS_DENIED: return EACCES;
+        case SMB2_STATUS_OBJECT_NAME_NOT_FOUND:
+        case SMB2_STATUS_OBJECT_PATH_NOT_FOUND:
+        case SMB2_STATUS_BAD_NETWORK_NAME: return ENOENT;
+        default: return fallback;
+    }
 }
 
-@implementation DOShares {
-    void *_session;
-    BOOL _cancelled;
-}
-- (void)cancel {
-    @synchronized(self) {
-        _cancelled = YES;
-        if (_session) (*provider())->Cancel(_session);
-    }
-}
-- (int32_t)readURL:(NSURL *)url guest:(BOOL)guest {
-    NetFSMountInterface_V1 **api = provider();
-    if (!api || !*api || !(*api)->EnumerateShares) return ENOTSUP;
-    void *session = NULL;
-    int32_t status = (*api)->CreateSessionRef(&session);
-    if (status || !session) return status ?: EIO;
-    @synchronized(self) {
-        if (_cancelled) status = ECANCELED;
-        else _session = session;
-    }
-    NSDictionary *options = @{(__bridge NSString *)kNAUIOptionKey: (__bridge NSString *)kNAUIOptionNoUI,
-#if DEBUG
-        (__bridge NSString *)kNetFSAllowLoopbackKey: @([url.host isEqual:@"127.0.0.1"] && guest && url.port.intValue == 65534),
-#endif
-        (__bridge NSString *)kNetFSUseGuestKey: @(guest),
-        (__bridge NSString *)kNetFSForceNewSessionKey: @YES};
-    CFDictionaryRef info = NULL, entries = NULL;
-    if (!status) status = (*api)->OpenSession((__bridge CFURLRef)url, session, (__bridge CFDictionaryRef)options, &info);
-    if (!status && !guest && info && CFDictionaryContainsKey(info, kNetFSMountedByGuestKey)) status = EAUTH;
-    if (info) CFRelease(info);
-    if (!status) status = (*api)->EnumerateShares(session, (__bridge CFDictionaryRef)@{}, &entries);
-    @synchronized(self) {
-        _session = NULL;
-        if (_cancelled) status = ECANCELED;
-    }
-    (*api)->CloseSession(session);
-    NSDictionary *shares = CFBridgingRelease(entries);
+@interface DOShares ()
+@property(atomic) BOOL cancelled;
+@end
+
+@implementation DOShares
+- (void)cancel { self.cancelled = YES; }
+
+// The background worker alone owns and tears down the connection.
+- (int32_t)readServer:(NSString *)server share:(NSString *)share path:(NSString *)path
+             username:(NSString *)user domain:(NSString *)domain password:(NSString *)password {
+    if (self.cancelled) return ECANCELED;
+    struct smb2_context *ctx = smb2_init_context();
+    if (!ctx) return ENOMEM;
+    smb2_set_timeout(ctx, 10);
+    smb2_set_security_mode(ctx, SMB2_NEGOTIATE_SIGNING_ENABLED);
+    if (user) smb2_set_sign(ctx, 1);
+    smb2_set_user(ctx, user ? user.UTF8String : "Guest");
+    if (domain) smb2_set_domain(ctx, domain.UTF8String);
+    smb2_set_password(ctx, password ? password.UTF8String : "");
     NSMutableArray *names = [NSMutableArray array];
-    if (!status) {
-        for (NSString *name in shares) {
-            NSDictionary *details = shares[name];
-            if (![name isKindOfClass:NSString.class] || ![details isKindOfClass:NSDictionary.class]) continue;
-            if ([details[(__bridge NSString *)kNetFSPrinterShareKey] boolValue] ||
-                [details[(__bridge NSString *)kNetFSIsHiddenKey] boolValue]) continue;
-            [names addObject:name];
+    int status = smb2_connect_share(ctx, server.UTF8String, share.length ? share.UTF8String : "IPC$", NULL);
+    if (status < 0) {
+        status = failure(ctx, -status);
+    } else if (!self.cancelled && !share.length) {
+        struct smb2_share_enum_reply *reply = smb2_share_enum_sync(ctx, SMB2_SHARE_INFO_1);
+        if (!reply) status = failure(ctx, EIO);
+        else {
+            for (uint32_t i = 0; i < reply->entries_read && !self.cancelled; ++i) {
+                struct smb2_share_info_1 entry = reply->share_info.info_1[i];
+                if ((entry.type & ~SMB2_SHARE_TYPE_TEMPORARY) != SMB2_SHARE_TYPE_DISKTREE || !entry.netname) continue;
+                NSString *name = [NSString stringWithUTF8String:entry.netname];
+                if (name) [names addObject:name];
+            }
+            smb2_free_data(ctx, reply);
+        }
+    } else if (!self.cancelled) {
+        struct smb2dir *dir = smb2_opendir(ctx, path.UTF8String);
+        if (!dir) status = failure(ctx, EIO);
+        else {
+            struct smb2dirent *entry;
+            while (!self.cancelled && (entry = smb2_readdir(ctx, dir))) {
+                if (entry->st.smb2_type != SMB2_TYPE_DIRECTORY || !entry->name) continue;
+                NSString *name = [NSString stringWithUTF8String:entry->name];
+                if (name) [names addObject:name];
+            }
+            smb2_closedir(ctx, dir);
         }
     }
-    _names = [names copy];
-    return status;
+    smb2_destroy_context(ctx);
+    _names = names.copy;
+    return self.cancelled ? ECANCELED : status;
 }
 @end

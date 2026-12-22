@@ -48,20 +48,23 @@ extension Lifecycle: NSMenuDelegate {
         guard NSApp.mainMenu == nil else { return }
         let main = NSMenu()
         let app = main.child("DockOnce")
-        app.action("Über DockOnce") { NSApp.orderFrontStandardAboutPanel(nil) }
-        app.action("Einstellungen …", key: ",") { [weak self] in self?.openPreferences() }
+        app.action(String(localized: "Über DockOnce")) { NSApp.orderFrontStandardAboutPanel(nil) }
+        app.action(String(localized: "Einstellungen …"), key: ",") { [weak self] in self?.openPreferences() }
         app.addItem(.separator())
-        app.action("DockOnce beenden", key: "q") { NSApp.terminate(nil) }
-        let edit = main.child("Bearbeiten")
+        app.action(String(localized: "DockOnce beenden"), key: "q") { NSApp.terminate(nil) }
+        let edit = main.child(String(localized: "Bearbeiten"))
         edit.autoenablesItems = true
         for (title, selector, key) in [
-            ("Widerrufen", "undo:", "z"), ("Wiederholen", "redo:", "Z"),
-            ("Ausschneiden", "cut:", "x"), ("Kopieren", "copy:", "c"),
-            ("Einsetzen", "paste:", "v"), ("Alles auswählen", "selectAll:", "a"),
+            (String(localized: "Widerrufen"), "undo:", "z"), (String(localized: "Wiederholen"), "redo:", "Z"),
+            (String(localized: "Ausschneiden"), "cut:", "x"), (String(localized: "Kopieren"), "copy:", "c"),
+            (String(localized: "Einsetzen"), "paste:", "v"),
+            (String(localized: "Alles auswählen"), "selectAll:", "a"),
         ] { edit.addItem(withTitle: title, action: Selector(selector), keyEquivalent: key) }
-        let windows = main.child("Fenster")
+        let windows = main.child(String(localized: "Fenster"))
         windows.autoenablesItems = true
-        windows.addItem(withTitle: "Schließen", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windows.addItem(
+            withTitle: String(localized: "Schließen"), action: #selector(NSWindow.performClose(_:)),
+            keyEquivalent: "w")
         NSApp.windowsMenu = windows
         NSApp.mainMenu = main
     }
@@ -92,48 +95,62 @@ extension Lifecycle: NSMenuDelegate {
         menu.removeAllItems()
         let model = self.model
         model.refresh()
-        menu.heading("\(model.connected) von \(model.items.count) Freigaben verbunden")
+        menu.heading(String(localized: "\(model.connected) von \(model.items.count) Freigaben verbunden"))
         if model.readOnly { menu.heading(Issue.configuration.message) }
         menu.addItem(.separator())
         for s in model.items {
             let sub = menu.child(s.label + " – " + model.label(s), symbol: model.statusIcon(s))
             sub.heading(s.target.host + " / " + s.target.share)
             if let date = model.next[s.id] {
-                sub.heading("Nächster Versuch um \(date.formatted(date: .omitted, time: .standard))")
+                sub.heading(
+                    String(localized: "Nächster Versuch um \(date.formatted(date: .omitted, time: .standard))"))
             }
             if model.mounted(s) != nil {
-                sub.action("Im Finder öffnen") { model.open(s) }
+                sub.action(String(localized: "Im Finder öffnen")) { model.open(s) }
                 for path in s.folders { sub.action(path) { model.open(s, folder: path) } }
-                if model.stage(s) == .uncertain { sub.action("Status prüfen") { model.check(s) } }
-                sub.action("Trennen", enabled: model.stage(s) != .disconnecting) { model.pause(s, unmount: true) }
+                if model.stage(s) == .uncertain {
+                    sub.action(String(localized: "Status prüfen")) { model.check(s) }
+                }
+                sub.action(String(localized: "Trennen"), enabled: model.stage(s) != .disconnecting) {
+                    model.pause(s, unmount: true)
+                }
             } else if [.connecting, .queued].contains(model.stage(s)) {
-                sub.action("Versuch abbrechen") { model.pause(s) }
+                sub.action(String(localized: "Versuch abbrechen")) { model.pause(s) }
             } else if !model.isBlocked(s) {
-                sub.action(model.next[s.id] != nil ? "Jetzt versuchen" : "Verbinden") { model.connect(s) }
+                sub.action(
+                    model.next[s.id] != nil
+                        ? String(localized: "Jetzt versuchen") : String(localized: "Verbinden")
+                ) { model.connect(s) }
                 if model.next[s.id] != nil || model.stage(s) == .waiting {
-                    sub.action("Automatik pausieren") { model.pause(s) }
+                    sub.action(String(localized: "Automatik pausieren")) { model.pause(s) }
                 }
             }
             sub.addItem(.separator())
-            sub.action(model.isBlocked(s) ? "Zugangsdaten ändern …" : "Bearbeiten …") { model.edit(s) }
+            sub.action(
+                model.isBlocked(s)
+                    ? String(localized: "Zugangsdaten ändern …") : String(localized: "Bearbeiten …")
+            ) { model.edit(s) }
         }
         if !model.items.isEmpty {
             menu.addItem(.separator())
-            menu.action("Alle verbinden") { model.all() }
-            menu.action(model.config.suspended ? "Automatik fortsetzen" : "Automatik pausieren") {
+            menu.action(String(localized: "Alle verbinden")) { model.all() }
+            menu.action(
+                model.config.suspended
+                    ? String(localized: "Automatik fortsetzen") : String(localized: "Automatik pausieren")
+            ) {
                 model.suspend(!model.config.suspended)
             }
         }
-        menu.action("Freigabe hinzufügen …", enabled: !model.readOnly) { model.edit() }
+        menu.action(String(localized: "Freigabe hinzufügen …"), enabled: !model.readOnly) { model.edit() }
         menu.addItem(.separator())
-        menu.action("Über DockOnce") {
+        menu.action(String(localized: "Über DockOnce")) {
             NSApp.activate()
             NSApp.orderFrontStandardAboutPanel(nil)
         }
-        menu.action("Freigaben …") { model.window() }
-        menu.action("Einstellungen …", key: ",") { [weak self] in self?.openPreferences() }
+        menu.action(String(localized: "Freigaben …")) { model.window() }
+        menu.action(String(localized: "Einstellungen …"), key: ",") { [weak self] in self?.openPreferences() }
         menu.addItem(.separator())
-        menu.action("DockOnce beenden", key: "q") { NSApp.terminate(nil) }
+        menu.action(String(localized: "DockOnce beenden"), key: "q") { NSApp.terminate(nil) }
     }
 }
 
@@ -146,7 +163,7 @@ private struct SettingsGear: View {
         }
         .buttonStyle(.plain)
         .modifier(GearSurface())
-        .accessibilityLabel("Einstellungen").help("Einstellungen (⌘,)")
+        .accessibilityLabel(String(localized: "Einstellungen")).help(String(localized: "Einstellungen (⌘,)"))
         .padding(2)
     }
 }
@@ -186,8 +203,8 @@ private struct GearSurface: ViewModifier {
     ) -> NSToolbarItem? {
         guard id == settingsID else { return nil }
         let item = NSToolbarItem(itemIdentifier: id)
-        item.label = "Einstellungen"
-        item.toolTip = "Einstellungen (⌘,)"
+        item.label = String(localized: "Einstellungen")
+        item.toolTip = String(localized: "Einstellungen (⌘,)")
         item.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: item.label)
         item.isBordered = false
         item.view = NSHostingView(rootView: SettingsGear { [weak self] in self?.openPreferences() })
@@ -205,7 +222,7 @@ private struct GearSurface: ViewModifier {
             win.styleMask = [.titled, .closable]
             win.isReleasedWhenClosed = false
             win.delegate = self
-            win.title = "Einstellungen"
+            win.title = String(localized: "Einstellungen")
             win.center()
             settingsPanel = win
         }
@@ -276,7 +293,9 @@ private struct GearSurface: ViewModifier {
             menuNeedsUpdate(menu)
             let count = menu.numberOfItems
             menuNeedsUpdate(menu)
-            guard count == menu.numberOfItems, menu.item(withTitle: "Einstellungen …")?.target != nil else {
+            guard count == menu.numberOfItems,
+                menu.item(withTitle: String(localized: "Einstellungen …"))?.target != nil
+            else {
                 exit(1)
             }
             var invoked = false
@@ -298,9 +317,10 @@ private struct GearSurface: ViewModifier {
             print("PASS hidden status item, reopen, gear, preferences and window release")
             let id = UUID()
             let probe = DOShares()
-            let status = probe.read(URL(string: "smb://127.0.0.1:65534")!, guest: true)
-            print("Native enumeration probe:", status)
-            guard status != ENOTSUP else { exit(1) }
+            let status = probe.read(
+                server: "127.0.0.1:65534", share: "", path: "", username: nil, domain: nil, password: nil)
+            print("SMB enumeration probe:", status)
+            guard status != 0, status != ENOTSUP else { exit(1) }
             let target = "smb://test.invalid"
             do {
                 try await model.vault.insert(
@@ -353,19 +373,24 @@ struct SharesView: View {
             }
             .sheet(item: $model.editor) { item in Editor(model: model, original: item.share) }
             .alert(
-                "Freigabe entfernen?",
+                String(localized: "Freigabe entfernen?"),
                 isPresented: Binding(get: { remove != nil }, set: { if !$0 { remove = nil } }), presenting: remove
             ) { s in
                 if let a = s.account, model.items.filter({ $0.account == a }).count == 1 {
-                    Button("Freigabe und Zugangsdaten entfernen", role: .destructive) {
+                    Button(String(localized: "Freigabe und Zugangsdaten entfernen"), role: .destructive) {
                         model.remove(s, delete: true)
                     }
                 }
-                Button("Nur Freigabe entfernen", role: .destructive) { model.remove(s, delete: false) }
-                Button("Abbrechen", role: .cancel) {}
+                Button(String(localized: "Nur Freigabe entfernen"), role: .destructive) {
+                    model.remove(s, delete: false)
+                }
+                Button(String(localized: "Abbrechen"), role: .cancel) {}
             } message: { s in
                 Text(
-                    "„\(s.label)“ wird nicht mehr verwaltet. Bestehende Verbindungen und Dateien bleiben erhalten."
+                    String(
+                        localized:
+                            "„\(s.label)“ wird nicht mehr verwaltet. Bestehende Verbindungen und Dateien bleiben erhalten."
+                    )
                 )
             }
     }
@@ -374,12 +399,17 @@ struct SharesView: View {
             VStack(spacing: 13) {
                 Spacer()
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 88, height: 88)
-                Text("Willkommen bei DockOnce").font(.title2.bold())
+                Text(String(localized: "Willkommen bei DockOnce")).font(.title2.bold())
                 Text(
-                    "Verbinde Ordner von deinem NAS oder einem anderen Mac.\nDockOnce stellt die Verbindung bei Bedarf wieder her."
+                    String(
+                        localized:
+                            "Verbinde Ordner von deinem NAS oder einem anderen Mac.\nDockOnce stellt die Verbindung bei Bedarf wieder her."
+                    )
                 )
                 .multilineTextAlignment(.center).foregroundStyle(.secondary)
-                Button("Freigabe hinzufügen …") { model.edit() }.buttonStyle(.borderedProminent).controlSize(
+                Button(String(localized: "Freigabe hinzufügen …")) { model.edit() }.buttonStyle(
+                    .borderedProminent
+                ).controlSize(
                     .large
                 ).disabled(model.readOnly)
                 Spacer()
@@ -403,25 +433,25 @@ struct SharesView: View {
                             model.edit()
                         } label: {
                             Image(systemName: "plus")
-                        }.help("Freigabe hinzufügen")
+                        }.help(String(localized: "Freigabe hinzufügen"))
                         Button {
                             remove = selected
                         } label: {
                             Image(systemName: "minus")
-                        }.help("Freigabe entfernen").disabled(selected == nil)
+                        }.help(String(localized: "Freigabe entfernen")).disabled(selected == nil)
                         Spacer()
                         Button {
                             model.refresh(resume: true)
                         } label: {
                             Image(systemName: "arrow.clockwise")
-                        }.help("Status prüfen")
+                        }.help(String(localized: "Status prüfen"))
                     }.buttonStyle(.borderless).padding(12)
                 }.frame(width: 218)
                 Divider()
                 if let s = selected {
                     details(s)
                 } else {
-                    ContentUnavailableView("Freigabe auswählen", systemImage: "folder")
+                    ContentUnavailableView(String(localized: "Freigabe auswählen"), systemImage: "folder")
                 }
             }
         }
@@ -432,43 +462,52 @@ struct SharesView: View {
                 HStack {
                     Label(s.label, systemImage: "externaldrive.connected.to.line.below").font(.headline)
                     Spacer()
-                    Button("Bearbeiten …") { model.edit(s) }
+                    Button(String(localized: "Bearbeiten …")) { model.edit(s) }
                 }
                 LabeledContent(
-                    "Adresse", value: s.target.url.absoluteString.removingPercentEncoding ?? s.target.key
+                    String(localized: "Adresse"),
+                    value: s.target.url.absoluteString.removingPercentEncoding ?? s.target.key
                 ).textSelection(.enabled)
                 LabeledContent(
-                    "Konto", value: s.account.map { model.users[$0] ?? "Gespeichertes Konto" } ?? "Gast")
-                LabeledContent("Status", value: model.label(s))
+                    String(localized: "Konto"),
+                    value: s.account.map { model.users[$0] ?? String(localized: "Gespeichertes Konto") }
+                        ?? String(localized: "Gast"))
+                LabeledContent(String(localized: "Status"), value: model.label(s))
                 if case .failed(let issue) = model.stage(s), issue.message != model.label(s) {
                     Text(issue.message).foregroundStyle(.secondary)
                 }
                 if let date = model.next[s.id] {
-                    LabeledContent("Nächster Versuch", value: date.formatted(date: .omitted, time: .standard))
+                    LabeledContent(
+                        String(localized: "Nächster Versuch"),
+                        value: date.formatted(date: .omitted, time: .standard))
                 }
                 HStack {
                     if model.mounted(s) != nil {
-                        if model.stage(s) == .uncertain { Button("Status prüfen") { model.check(s) } }
-                        Button("Im Finder öffnen") { model.open(s) }.buttonStyle(.borderedProminent)
-                        Button("Trennen") { model.pause(s, unmount: true) }.disabled(
+                        if model.stage(s) == .uncertain {
+                            Button(String(localized: "Status prüfen")) { model.check(s) }
+                        }
+                        Button(String(localized: "Im Finder öffnen")) { model.open(s) }.buttonStyle(
+                            .borderedProminent)
+                        Button(String(localized: "Trennen")) { model.pause(s, unmount: true) }.disabled(
                             model.stage(s) == .disconnecting)
                         if !s.preferred.isEmpty {
-                            Button("Freigabe öffnen") { model.open(s, folder: "") }
+                            Button(String(localized: "Freigabe öffnen")) { model.open(s, folder: "") }
                         }
                     } else if model.isBlocked(s) {
-                        Button("Zugangsdaten ändern …") { model.edit(s) }
+                        Button(String(localized: "Zugangsdaten ändern …")) { model.edit(s) }
                     } else if [.connecting, .queued].contains(model.stage(s)) {
-                        Button("Abbrechen") { model.pause(s) }
+                        Button(String(localized: "Abbrechen")) { model.pause(s) }
                     } else {
-                        Button("Verbinden") { model.connect(s) }.buttonStyle(.borderedProminent)
+                        Button(String(localized: "Verbinden")) { model.connect(s) }.buttonStyle(
+                            .borderedProminent)
                         if model.next[s.id] != nil || model.stage(s) == .waiting {
-                            Button("Pausieren") { model.pause(s) }
+                            Button(String(localized: "Pausieren")) { model.pause(s) }
                         }
                     }
                 }
             }
             if !s.folders.isEmpty {
-                Section("Unterordner") {
+                Section(String(localized: "Unterordner")) {
                     ForEach(s.folders, id: \.self) { folder in
                         Button {
                             model.open(s, folder: folder)
@@ -478,12 +517,17 @@ struct SharesView: View {
                     }
                 }
             }
-            Section("Automatik") {
-                LabeledContent("Bei App-Start verbinden", value: s.onStart ? "Ein" : "Aus")
-                LabeledContent("Nach Abbruch verbinden", value: s.reconnect ? "Ein" : "Aus")
-                if model.config.suspended { Text("Automatik für alle Freigaben pausiert.") }
+            Section(String(localized: "Automatik")) {
+                LabeledContent(
+                    String(localized: "Bei App-Start verbinden"),
+                    value: s.onStart ? String(localized: "Ein") : String(localized: "Aus"))
+                LabeledContent(
+                    String(localized: "Nach Abbruch verbinden"),
+                    value: s.reconnect ? String(localized: "Ein") : String(localized: "Aus"))
+                if model.config.suspended { Text(String(localized: "Automatik für alle Freigaben pausiert.")) }
                 if model.config.paused.contains(s.id) {
-                    Text("Bis zur nächsten Anmeldung pausiert. „Verbinden“ hebt die Pause auf.")
+                    Text(
+                        String(localized: "Bis zur nächsten Anmeldung pausiert. „Verbinden“ hebt die Pause auf."))
                 }
             }
         }.formStyle(.grouped)
@@ -498,9 +542,9 @@ struct AppSettings: View {
     @State private var removeCredential: UUID?
     var body: some View {
         Form {
-            Section("Allgemein") {
+            Section(String(localized: "Allgemein")) {
                 Toggle(
-                    "DockOnce bei der Anmeldung öffnen",
+                    String(localized: "DockOnce bei der Anmeldung öffnen"),
                     isOn: Binding(get: { model.login == .enabled }, set: model.setLogin)
                 )
                 .disabled(model.loginBusy || model.login == .requiresApproval)
@@ -508,34 +552,41 @@ struct AppSettings: View {
                     Text(issue).font(.caption).foregroundStyle(.secondary)
                 }
                 if model.login == .requiresApproval || model.loginIssue != nil {
-                    Button("Anmeldeobjekte öffnen …") { SMAppService.openSystemSettingsLoginItems() }
+                    Button(String(localized: "Anmeldeobjekte öffnen …")) {
+                        SMAppService.openSystemSettingsLoginItems()
+                    }
                 }
-                Toggle("Symbol in der Menüleiste zeigen", isOn: $showSymbol).onChange(of: showSymbol) {
+                Toggle(String(localized: "Symbol in der Menüleiste zeigen"), isOn: $showSymbol).onChange(
+                    of: showSymbol
+                ) {
                     _, visible in visibilityChanged(visible)
                 }
                 if !showSymbol {
                     Text(
-                        "Öffne DockOnce über „Programme“ oder Spotlight. Über das Zahnrad kannst du das Symbol wieder einblenden."
+                        String(
+                            localized:
+                                "Öffne DockOnce über „Programme“ oder Spotlight. Über das Zahnrad kannst du das Symbol wieder einblenden."
+                        )
                     ).font(.callout).foregroundStyle(.secondary)
                 }
             }
             if let retained = model.config.retained, !retained.isEmpty {
-                Section("Gespeicherte Konten ohne Freigabe") {
+                Section(String(localized: "Gespeicherte Konten ohne Freigabe")) {
                     ForEach(retained.keys.sorted { $0.uuidString < $1.uuidString }, id: \.self) { id in
                         HStack {
-                            Text((model.users[id] ?? "Konto") + " · " + (retained[id] ?? ""))
+                            Text((model.users[id] ?? String(localized: "Konto")) + " · " + (retained[id] ?? ""))
                             Spacer()
-                            Button("Löschen …") { removeCredential = id }
+                            Button(String(localized: "Löschen …")) { removeCredential = id }
                         }
                     }
                 }
             }
-            Section("Netzwerk") {
+            Section(String(localized: "Netzwerk")) {
                 Toggle(
-                    "Automatik für alle Freigaben pausieren",
+                    String(localized: "Automatik für alle Freigaben pausieren"),
                     isOn: Binding(get: { model.config.suspended }, set: model.suspend))
                 Text(
-                    "Automatik nur in vertrauenswürdigen Netzwerken verwenden."
+                    String(localized: "Automatik nur in vertrauenswürdigen Netzwerken verwenden.")
                 ).foregroundStyle(.secondary)
                 if model.discovery.denied { NetworkAccessHelp() }
             }
@@ -544,7 +595,9 @@ struct AppSettings: View {
             .frame(width: 540, height: 490)
             .onDisappear { model.discovery.endRecheck() }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { event in
-                if (event.object as? NSWindow)?.title == "Einstellungen" { model.discovery.recheckIfDenied() }
+                if (event.object as? NSWindow)?.title == String(localized: "Einstellungen") {
+                    model.discovery.recheckIfDenied()
+                }
             }
             .onAppear {
                 NSApp.activate()
@@ -555,38 +608,46 @@ struct AppSettings: View {
                 model.login = SMAppService.mainApp.status
             }
             .alert(
-                "Gespeichertes Konto löschen?",
+                String(localized: "Gespeichertes Konto löschen?"),
                 isPresented: Binding(
                     get: { removeCredential != nil }, set: { if !$0 { removeCredential = nil } }),
                 presenting: removeCredential
             ) { id in
-                Button("Löschen", role: .destructive) { Task { await model.discard(id) } }
-                Button("Abbrechen", role: .cancel) {}
+                Button(String(localized: "Löschen"), role: .destructive) { Task { await model.discard(id) } }
+                Button(String(localized: "Abbrechen"), role: .cancel) {}
             }
     }
     var updates: some View {
-        Section("Updates") {
+        Section(String(localized: "Updates")) {
             LabeledContent(
                 "DockOnce",
-                value: "Version "
+                value: String(localized: "Version ")
                     + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
                         ?? "1.0"))
             if let updater = model.updater?.updater {
-                Toggle("Automatisch nach Updates suchen", isOn: $updateAuto).onChange(of: updateAuto) {
+                Toggle(String(localized: "Automatisch nach Updates suchen"), isOn: $updateAuto).onChange(
+                    of: updateAuto
+                ) {
                     _, v in updater.automaticallyChecksForUpdates = v
                 }
-                Toggle("Updates automatisch installieren", isOn: $updateInstall).disabled(!updateAuto)
-                    .onChange(of: updateInstall) { _, v in updater.automaticallyDownloadsUpdates = v }
-                LabeledContent("Letzte Suche", value: updater.lastUpdateCheckDate?.formatted() ?? "Noch nie")
-                Button("Nach Updates suchen …") { model.updates() }.disabled(!updater.canCheckForUpdates)
-                    .onAppear {
-                        updateAuto = updater.automaticallyChecksForUpdates
-                        updateInstall = updater.automaticallyDownloadsUpdates
-                    }
+                Toggle(String(localized: "Updates automatisch installieren"), isOn: $updateInstall).disabled(
+                    !updateAuto
+                )
+                .onChange(of: updateInstall) { _, v in updater.automaticallyDownloadsUpdates = v }
+                LabeledContent(
+                    String(localized: "Letzte Suche"),
+                    value: updater.lastUpdateCheckDate?.formatted() ?? String(localized: "Noch nie"))
+                Button(String(localized: "Nach Updates suchen …")) { model.updates() }.disabled(
+                    !updater.canCheckForUpdates
+                )
+                .onAppear {
+                    updateAuto = updater.automaticallyChecksForUpdates
+                    updateInstall = updater.automaticallyDownloadsUpdates
+                }
             } else {
-                Label("Lokale Testversion", systemImage: "hammer")
+                Label(String(localized: "Lokale Testversion"), systemImage: "hammer")
                 Text(
-                    "Automatische Updates sind noch nicht verfügbar."
+                    String(localized: "Automatische Updates sind noch nicht verfügbar.")
                 ).foregroundStyle(.secondary)
             }
         }
@@ -595,9 +656,9 @@ struct AppSettings: View {
 struct NetworkAccessHelp: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Erlaube DockOnce den Zugriff unter „Lokales Netzwerk“ (Local Network).")
+            Text(String(localized: "Erlaube DockOnce den Zugriff unter „Lokales Netzwerk“ (Local Network)."))
                 .font(.callout).foregroundStyle(.secondary)
-            Button("Datenschutz & Sicherheit öffnen …") {
+            Button(String(localized: "Datenschutz & Sicherheit öffnen …")) {
                 NSWorkspace.shared.open(
                     URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension")!)
             }

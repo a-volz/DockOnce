@@ -21,6 +21,8 @@ struct Editor: View {
     @State private var title = ""
     @State private var auto = true
     @State private var reconnect = true
+    @State private var browser: FolderSelection?
+    @State private var selections: [String: [String]] = [:]
     @State private var folders: [String] = []
     @State private var preferred = ""
     @State private var note = ""
@@ -54,7 +56,7 @@ struct Editor: View {
     private var current: [Volume] {
         model.volumes.filter { search.isEmpty || $0.target.key.localizedCaseInsensitiveContains(search) }
     }
-    private var volume: Volume? { model.volumes.first { $0.target.key == target?.key } }
+
     private var busy: Bool { job != nil }
     private var canSubmit: Bool {
         guard target != nil, !busy else { return false }
@@ -66,7 +68,10 @@ struct Editor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(original == nil ? "Freigabe hinzufügen" : "Freigabe bearbeiten").font(.title2.bold())
+                Text(
+                    original == nil
+                        ? String(localized: "Freigabe hinzufügen") : String(localized: "Freigabe bearbeiten")
+                ).font(.title2.bold())
                 Spacer()
                 if busy { ProgressView().controlSize(.small) }
             }.padding(.horizontal, 22).padding(.vertical, 17)
@@ -114,29 +119,64 @@ struct Editor: View {
                     preferred = ""
                 }
             }
+            .onChange(of: target?.key) { old, new in
+                if old != nil && old != new {
+                    folders = []
+                    preferred = ""
+                    note = ""
+                    selections = [:]
+                }
+            }
             .onChange(of: login) { _, v in
                 password = ""
                 note = ""
                 error = ""
                 if case .replace(let id) = v { username = model.users[id] ?? "" }
             }
-            .alert("Mit diesem Server verbinden?", isPresented: $confirming) {
-                Button("Verbinden") { test() }
-                Button("Abbrechen", role: .cancel) {}
+            .sheet(item: $browser) { request in
+                FolderBrowser(selection: request) { path in
+                    let item = request.target
+                    guard item.server == server else { throw Issue.address }
+                    try model.reserve(item.server)
+                    defer { model.release(item.server) }
+                    let info = try await credentials()
+                    try Task.checkCancellation()
+                    return try await ShareListing().directories(item, path: path, secret: info)
+                } apply: { paths in
+                    if page == .shares {
+                        selections[request.id] = paths
+                        if !paths.isEmpty {
+                            if original != nil { chosen.removeAll() }
+                            chosen.insert(request.id)
+                        }
+                    } else {
+                        folders = paths
+                        if paths != request.initial { preferred = paths.last ?? "" }
+                    }
+                }
+            }
+            .alert(String(localized: "Mit diesem Server verbinden?"), isPresented: $confirming) {
+                Button(String(localized: "Verbinden")) { test() }
+                Button(String(localized: "Abbrechen"), role: .cancel) {}
             } message: {
                 Text(
-                    "\(server)\nNur in einem vertrauenswürdigen Netzwerk bestätigen. Die Freigabe wird zum Testen verbunden."
+                    String(
+                        localized:
+                            "\(server)\nNur in einem vertrauenswürdigen Netzwerk bestätigen. Die Freigabe wird zum Testen verbunden."
+                    )
                 )
             }
     }
     var browse: some View {
         VStack(spacing: 8) {
-            TextField("Geräte und Freigaben suchen", text: $search).textFieldStyle(.roundedBorder).padding(
+            TextField(String(localized: "Geräte und Freigaben suchen"), text: $search).textFieldStyle(
+                .roundedBorder
+            ).padding(
                 .horizontal, 18
             ).padding(.top, 12)
             List(selection: $selected) {
                 if !current.isEmpty {
-                    Section("Bereits verbunden") {
+                    Section(String(localized: "Bereits verbunden")) {
                         ForEach(current) { v in
                             HStack {
                                 Image(systemName: "externaldrive.connected.to.line.below").font(.title2)
@@ -146,13 +186,13 @@ struct Editor: View {
                                 }
                                 Spacer()
                                 if model.items.contains(where: { $0.target.key == v.target.key }) {
-                                    Text("Eingerichtet").foregroundStyle(.secondary)
+                                    Text(String(localized: "Eingerichtet")).foregroundStyle(.secondary)
                                 }
                             }.contentShape(Rectangle()).tag(v.id).onTapGesture(count: 2) { choose(v.id) }
                         }
                     }
                 }
-                Section("Im Netzwerk") {
+                Section(String(localized: "Im Netzwerk")) {
                     ForEach(devices) { d in
                         HStack {
                             if let image = d.icon {
@@ -162,8 +202,9 @@ struct Editor: View {
                             }
                             VStack(alignment: .leading) {
                                 Text(d.name)
-                                Text(d.server ?? "Adresse wird aufgelöst …").font(.caption).foregroundStyle(
-                                    .secondary)
+                                Text(d.server ?? String(localized: "Adresse wird aufgelöst …")).font(.caption)
+                                    .foregroundStyle(
+                                        .secondary)
                             }
                             Spacer()
                         }.contentShape(Rectangle()).tag(d.id).onTapGesture(count: 2) { choose(d.id) }
@@ -174,11 +215,14 @@ struct Editor: View {
                         if discovery.searching {
                             HStack {
                                 ProgressView().controlSize(.small)
-                                Text("Dateiserver werden gesucht …")
+                                Text(String(localized: "Dateiserver werden gesucht …"))
                             }
                         } else {
                             Text(
-                                "Keine passenden Server gefunden. Geräte ohne Bonjour kannst du über ihre Adresse hinzufügen."
+                                String(
+                                    localized:
+                                        "Keine passenden Server gefunden. Geräte ohne Bonjour kannst du über ihre Adresse hinzufügen."
+                                )
                             ).foregroundStyle(.secondary)
                         }
                     }
@@ -191,47 +235,57 @@ struct Editor: View {
                     model.refresh()
                 } label: {
                     Image(systemName: "arrow.clockwise")
-                }.help("Erneut suchen")
+                }.help(String(localized: "Erneut suchen"))
             }.padding(.horizontal, 18).padding(.bottom, 10)
         }
     }
     var configuration: some View {
         Form {
             Section {
-                TextField("Adresse", text: $address, prompt: Text("smb://nas.local/Team")).focused($focus)
+                TextField(String(localized: "Adresse"), text: $address, prompt: Text("smb://nas.local/Team"))
+                    .focused($focus)
                     .disabled(busy || temporary != nil).autocorrectionDisabled()
                 if !address.isEmpty && target == nil {
                     Text(Issue.address.message).font(.caption).foregroundStyle(.secondary)
                 }
                 if let target, !target.share.isEmpty {
-                    TextField("Name", text: $title, prompt: Text(target.share))
+                    TextField(String(localized: "Name"), text: $title, prompt: Text(target.share))
                     if let folder = (try? Target.parse(address))?.folder, !folder.isEmpty {
-                        LabeledContent("Unterordner", value: folder)
+                        LabeledContent(String(localized: "Unterordner"), value: folder)
                     }
                 }
             }
             Section {
                 if let old = original?.account, login != .existing(old), login != .replace(old) {
-                    Text("Beim Kontowechsel werden nicht mehr verwendete Zugangsdaten entfernt.").font(.caption)
+                    Text(
+                        String(localized: "Beim Kontowechsel werden nicht mehr verwendete Zugangsdaten entfernt.")
+                    ).font(.caption)
                 }
-                Picker("Konto", selection: $login) {
+                Picker(String(localized: "Konto"), selection: $login) {
                     ForEach(accounts, id: \.self) { id in
-                        Text(model.users[id] ?? "Gespeichertes Konto").tag(Login.existing(id))
+                        Text(model.users[id] ?? String(localized: "Gespeichertes Konto")).tag(Login.existing(id))
                     }
                     if let id = original?.account, original?.target.server == server {
-                        Text("Zugangsdaten ändern …").tag(Login.replace(id))
+                        Text(String(localized: "Zugangsdaten ändern …")).tag(Login.replace(id))
                     }
-                    Text("Neues Konto …").tag(Login.new)
-                    Text("Gast").tag(Login.guest)
+                    Text(String(localized: "Neues Konto …")).tag(Login.new)
+                    Text(String(localized: "Gast")).tag(Login.guest)
                 }
                 switch login {
                 case .new, .replace:
-                    TextField("Benutzername", text: $username, prompt: Text("Benutzer oder DOMÄNE\\Benutzer"))
-                    SecureField("Passwort", text: $password)
+                    TextField(
+                        String(localized: "Benutzername"), text: $username,
+                        prompt: Text(String(localized: "Benutzer oder DOMÄNE\\Benutzer")))
+                    SecureField(String(localized: "Passwort"), text: $password)
                     if case .replace = login {
-                        Text("Ändert die Anmeldung für alle Freigaben dieses Kontos.").font(.caption)
+                        Text(String(localized: "Ändert die Anmeldung für alle Freigaben dieses Kontos.")).font(
+                            .caption)
                     }
-                    Text("DockOnce speichert deine Zugangsdaten sicher im Schlüsselbund dieses Mac.").font(
+                    Text(
+                        String(
+                            localized: "DockOnce speichert deine Zugangsdaten sicher im Schlüsselbund dieses Mac."
+                        )
+                    ).font(
                         .caption
                     ).foregroundStyle(.secondary)
                 default: EmptyView()
@@ -239,10 +293,10 @@ struct Editor: View {
             }
             if !selecting {
                 Section {
-                    Toggle("Bei App-Start verbinden", isOn: $auto)
-                    Toggle("Nach Abbruch erneut verbinden", isOn: $reconnect)
+                    Toggle(String(localized: "Bei App-Start verbinden"), isOn: $auto)
+                    Toggle(String(localized: "Nach Abbruch erneut verbinden"), isOn: $reconnect)
                 }
-                Section("Schnellzugriffe") {
+                Section(String(localized: "Schnellzugriffe")) {
                     ForEach(folders, id: \.self) { folder in
                         HStack {
                             Label(folder, systemImage: "folder")
@@ -256,13 +310,14 @@ struct Editor: View {
                         }
                     }
                     if !folders.isEmpty {
-                        Picker("Standardordner", selection: $preferred) {
-                            Text("Freigabe").tag("")
+                        Picker(String(localized: "Standardordner"), selection: $preferred) {
+                            Text(String(localized: "Freigabe")).tag("")
                             ForEach(folders, id: \.self) { Text($0).tag($0) }
                         }
                     }
-                    Button("Unterordner auswählen …") { selectFolder() }.disabled(volume == nil)
-                        .help(volume == nil ? "Zuerst die Verbindung testen" : "Unterordner auswählen")
+                    Button(String(localized: "Unterordner auswählen …")) {
+                        if let target { browser = FolderSelection(target: target, initial: folders) }
+                    }.disabled(!canSubmit)
                 }
             }
         }.formStyle(.grouped).disabled(busy)
@@ -272,29 +327,42 @@ struct Editor: View {
             Label(target?.host ?? server, systemImage: "server.rack").font(.headline).padding(.horizontal, 20)
             List(available, id: \.key) { item in
                 let existing = model.items.contains { $0.target.key == item.key && $0.id != original?.id }
-                Toggle(
-                    isOn: Binding(
-                        get: { existing || chosen.contains(item.key) },
-                        set: { enabled in
-                            if enabled {
-                                if original != nil { chosen.removeAll() }
-                                chosen.insert(item.key)
-                            } else {
-                                chosen.remove(item.key)
+                HStack {
+                    Toggle(
+                        isOn: Binding(
+                            get: { existing || chosen.contains(item.key) },
+                            set: { enabled in
+                                if enabled {
+                                    if original != nil { chosen.removeAll() }
+                                    chosen.insert(item.key)
+                                } else {
+                                    chosen.remove(item.key)
+                                }
+                            })
+                    ) {
+                        HStack {
+                            Label(item.share, systemImage: "folder.fill").lineLimit(1)
+                            Spacer()
+                            if existing {
+                                Text(String(localized: "Eingerichtet")).foregroundStyle(.secondary).font(.caption)
                             }
-                        })
-                ) {
-                    HStack {
-                        Label(item.share, systemImage: "folder.fill").lineLimit(1)
-                        Spacer()
-                        if existing { Text("Eingerichtet").foregroundStyle(.secondary).font(.caption) }
+                        }
+                    }.toggleStyle(.checkbox).disabled(existing).padding(.vertical, 4)
+                    if !existing {
+                        let paths = selections[item.key] ?? []
+                        Button {
+                            browser = FolderSelection(target: item, initial: paths)
+                        } label: {
+                            Label(String(localized: "Unterordner auswählen …"), systemImage: "folder.badge.plus")
+                            if !paths.isEmpty { Text(String(paths.count)) }
+                        }.buttonStyle(.borderless)
                     }
-                }.toggleStyle(.checkbox).disabled(existing).padding(.vertical, 4)
+                }
             }.listStyle(.inset)
             Divider()
             VStack(alignment: .leading, spacing: 8) {
-                Toggle("Bei App-Start verbinden", isOn: $auto)
-                Toggle("Nach Abbruch erneut verbinden", isOn: $reconnect)
+                Toggle(String(localized: "Bei App-Start verbinden"), isOn: $auto)
+                Toggle(String(localized: "Nach Abbruch erneut verbinden"), isOn: $reconnect)
             }.padding(.horizontal, 20)
         }.padding(.vertical, 14).disabled(busy)
     }
@@ -313,15 +381,18 @@ struct Editor: View {
                 let result = try await ShareListing().list(t, secret: info)
                 try Task.checkCancellation()
                 guard !result.isEmpty else {
-                    error = "Keine sichtbaren Freigaben. Du kannst einen vollständigen SMB-Pfad eingeben."
+                    error = String(
+                        localized: "Keine sichtbaren Freigaben. Du kannst einen vollständigen SMB-Pfad eingeben.")
                     return
                 }
                 available = result
+                selections = [:]
                 chosen.removeAll()
                 page = .shares
             } catch {
                 if !Task.isCancelled {
-                    self.error = "Freigaben konnten nicht geladen werden. " + error.localizedDescription
+                    self.error =
+                        String(localized: "Freigaben konnten nicht geladen werden. ") + error.localizedDescription
                 }
             }
         }
@@ -330,17 +401,17 @@ struct Editor: View {
     var footer: some View {
         HStack {
             if page == .shares {
-                Button("Zurück") {
+                Button(String(localized: "Zurück")) {
                     page = .configure
                     error = ""
                     chosen.removeAll()
                 }.disabled(busy)
-                Text("\(chosen.count) ausgewählt").foregroundStyle(.secondary)
+                Text(String(localized: "\(chosen.count) ausgewählt")).foregroundStyle(.secondary)
             } else if page == .browse {
-                Button("Adresse eingeben …") { manual("") }
+                Button(String(localized: "Adresse eingeben …")) { manual("") }
             } else {
                 if original == nil && temporary == nil {
-                    Button("Zurück") {
+                    Button(String(localized: "Zurück")) {
                         page = .browse
                         available = []
                         chosen.removeAll()
@@ -352,19 +423,28 @@ struct Editor: View {
                     }.disabled(busy)
                 }
                 if !selecting {
-                    Button("Verbindung testen") { confirming = true }.disabled(!canSubmit)
+                    Button(String(localized: "Verbindung testen")) { confirming = true }.disabled(!canSubmit)
                 }
             }
             Spacer()
-            Button("Abbrechen") { cancel() }.keyboardShortcut(.cancelAction).disabled(model.isSaving)
+            Button(String(localized: "Abbrechen")) { cancel() }.keyboardShortcut(.cancelAction).disabled(
+                model.isSaving)
             if page == .shares {
-                Button(original == nil ? "Hinzufügen" : "Speichern") { save() }
-                    .keyboardShortcut(.defaultAction).disabled(chosen.isEmpty || busy)
+                Button(original == nil ? String(localized: "Hinzufügen") : String(localized: "Speichern")) {
+                    save()
+                }
+                .keyboardShortcut(.defaultAction).disabled(chosen.isEmpty || busy)
             } else if page == .browse {
-                Button("Weiter") { if let selected { choose(selected) } }.keyboardShortcut(.defaultAction)
-                    .disabled(selected == nil)
+                Button(String(localized: "Weiter")) { if let selected { choose(selected) } }.keyboardShortcut(
+                    .defaultAction
+                )
+                .disabled(selected == nil)
             } else {
-                Button(selecting ? "Freigaben auswählen …" : (original == nil ? "Hinzufügen" : "Speichern")) {
+                Button(
+                    selecting
+                        ? String(localized: "Freigaben auswählen …")
+                        : (original == nil ? String(localized: "Hinzufügen") : String(localized: "Speichern"))
+                ) {
                     if selecting { listShares() } else { save() }
                 }.keyboardShortcut(.defaultAction).disabled(!canSubmit)
             }
@@ -389,7 +469,8 @@ struct Editor: View {
         } else if let server = devices.first(where: { $0.id == id })?.server {
             manual(server)
         } else {
-            error = "Der Server ist noch nicht aufgelöst. Bitte erneut suchen oder die Adresse eingeben."
+            error = String(
+                localized: "Der Server ist noch nicht aufgelöst. Bitte erneut suchen oder die Adresse eingeben.")
         }
     }
     func configure(_ s: Share) {
@@ -429,7 +510,8 @@ struct Editor: View {
                 let before = await Task.detached { Volumes.snapshot() }.value
                 if before.contains(where: { $0.target.key == t.key }) {
                     model.refresh()
-                    note = "Bereits verbunden. Das Passwort konnte nicht gesondert geprüft werden."
+                    note = String(
+                        localized: "Bereits verbunden. Das Passwort konnte nicht gesondert geprüft werden.")
                     return
                 }
                 let paths = try await Mount().run(t, secret: info)
@@ -442,34 +524,8 @@ struct Editor: View {
                 model.refresh()
                 guard !matches.isEmpty else { throw Issue.conflict }
                 if matches.count == 1, !before.contains(matches[0]) { temporary = matches[0] }
-                note = "Verbindung hergestellt. Du kannst jetzt einen Unterordner wählen."
+                note = String(localized: "Verbindung hergestellt.")
             } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
-        }
-    }
-    func selectFolder() {
-        guard let volume else { return }
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.canCreateDirectories = false
-        panel.directoryURL = volume.url
-        panel.prompt = "Auswählen"
-        panel.begin { response in
-            guard response == .OK, let url = panel.url else { return }
-            Task { @MainActor in
-                let prefix = volume.path + "/"
-                guard url.path.hasPrefix(prefix) else {
-                    error = Issue.folder.message
-                    return
-                }
-                let path = String(url.path.dropFirst(prefix.count))
-                guard (try? await Volumes.contained(volume.url, folder: path)) != nil else {
-                    error = Issue.folder.message
-                    return
-                }
-                if !folders.contains(path) { folders.append(path) }
-                preferred = path
-            }
         }
     }
     func save() {
@@ -512,12 +568,15 @@ struct Editor: View {
                         account: account,
                         onStart: auto, reconnect: reconnect)
                     if let original { s.id = original.id }
-                    if page != .shares || original?.target.key == t.key {
+                    if page == .shares, let paths = selections[t.key] {
+                        s.folders = paths
+                        s.preferred = paths.last ?? ""
+                    } else if page != .shares || original?.target.key == t.key {
                         s.folders = folders
                         s.preferred = preferred
                     }
-                    if !parsed.folder.isEmpty {
-                        if !s.folders.contains(parsed.folder) { s.folders.append(parsed.folder) }
+                    if !parsed.folder.isEmpty && !s.folders.contains(parsed.folder) {
+                        s.folders.append(parsed.folder)
                         s.preferred = parsed.folder
                     }
                     return s

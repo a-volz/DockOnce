@@ -1,0 +1,23 @@
+{
+  "sourceLanguage": "de",
+  "strings": {
+    "NSLocalNetworkUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DockOnce sucht nach Dateiservern in deinem lokalen Netzwerk und verbindet die ausgewählten Freigaben."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DockOnce finds file servers on your local network and connects to the shares you select."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

@@ -34,4 +34,6 @@ PY
 )
 Vendor/bin/sign_update --account "$account" --verify "$zip" "$sig"
 Vendor/bin/sign_update --account "$account" --verify "$out/appcast.xml"
-(cd "$out" && shasum -a 256 "DockOnce-$ver.zip" > SHA256SUMS)
+sourceArchive=libsmb2-7.0.0.tar.gz
+cp work/libsmb2-7.tar.gz "$out/$sourceArchive"
+(cd "$out" && shasum -a 256 "DockOnce-$ver.zip" "$sourceArchive" > SHA256SUMS)

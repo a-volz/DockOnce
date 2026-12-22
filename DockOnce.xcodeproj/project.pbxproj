@@ -39,6 +39,12 @@
       "sourceTree": "<group>",
       "lastKnownFileType": "sourcecode.swift"
     },
+    "C2F3F8B8B2BAFC882B7687DD": {
+      "isa": "PBXFileReference",
+      "path": "Sources/App/FolderBrowser.swift",
+      "sourceTree": "<group>",
+      "lastKnownFileType": "sourcecode.swift"
+    },
     "B2A5F3A82BED4027F43E9C9C": {
       "isa": "PBXFileReference",
       "path": "Sources/App/ShareListing.swift",
@@ -74,6 +80,24 @@
       "path": "Sources/Native/Shares.h",
       "sourceTree": "<group>",
       "lastKnownFileType": "sourcecode.c.h"
+    },
+    "50CAD007C3EF381D16002C17": {
+      "isa": "PBXFileReference",
+      "path": "Resources/Localizable.xcstrings",
+      "sourceTree": "<group>",
+      "lastKnownFileType": "text.json.xcstrings"
+    },
+    "332FC74FBF7DE1E98F7EB5D1": {
+      "isa": "PBXFileReference",
+      "path": "Resources/InfoPlist.xcstrings",
+      "sourceTree": "<group>",
+      "lastKnownFileType": "text.json.xcstrings"
+    },
+    "EAFCF9FE8A3ABD2F6A63275A": {
+      "isa": "PBXFileReference",
+      "path": "Resources/libsmb2-LICENSE.txt",
+      "sourceTree": "<group>",
+      "lastKnownFileType": "text"
     },
     "E8E5628CBE1819250F85CEE4": {
       "isa": "PBXFileReference",
@@ -117,6 +141,12 @@
       "sourceTree": "<group>",
       "lastKnownFileType": "wrapper.xcframework"
     },
+    "1B1656078D603C80260681A1": {
+      "isa": "PBXFileReference",
+      "path": "Vendor/libsmb2.dylib",
+      "sourceTree": "<group>",
+      "lastKnownFileType": "compiled.mach-o.dylib"
+    },
     "B28B7AF69320201D1CF206EB": {
       "isa": "PBXGroup",
       "children": [
@@ -125,12 +155,16 @@
         "AA81450486E398A7BFA607BA",
         "3610000B6AB7920415734EA9",
         "E31F158D888436AF8BF08281",
+        "C2F3F8B8B2BAFC882B7687DD",
         "B2A5F3A82BED4027F43E9C9C",
         "6205A71D665DD90132C3F2E0",
         "AA2EDBA973C2E68D80959FEA",
         "C5342228B8D307612E0155DC",
         "09D0773DD5CB1CFE62DF1A89",
         "A0402A90995A8A36C50247E8",
+        "50CAD007C3EF381D16002C17",
+        "332FC74FBF7DE1E98F7EB5D1",
+        "EAFCF9FE8A3ABD2F6A63275A",
         "E8E5628CBE1819250F85CEE4",
         "67F7F53A8D2BE5C89482C9BB",
         "5B21BCFB6BC9C9FB619838C1",
@@ -138,6 +172,7 @@
         "429D0230C59596BAEA6CC819",
         "32A7DC763103019710934D4B",
         "8316EC4383F850FAE818CDCA",
+        "1B1656078D603C80260681A1",
         "7D1043473D55BFA90E8530D3"
       ],
       "sourceTree": "<group>"
@@ -161,6 +196,10 @@
     "BD4EF8A617F13785DAC06475": {
       "isa": "PBXBuildFile",
       "fileRef": "E31F158D888436AF8BF08281"
+    },
+    "7A080E0D81D9DC5CFB2962F5": {
+      "isa": "PBXBuildFile",
+      "fileRef": "C2F3F8B8B2BAFC882B7687DD"
     },
     "6FB0BA8B2AF36488C3E70C11": {
       "isa": "PBXBuildFile",
@@ -190,6 +229,7 @@
         "5847A9F347B67DB98512AD6E",
         "F2DA65F70BBA8AD2FE78F273",
         "BD4EF8A617F13785DAC06475",
+        "7A080E0D81D9DC5CFB2962F5",
         "6FB0BA8B2AF36488C3E70C11",
         "8F92AD2C16718BB808D32710",
         "2A3A068A94E9E4A81627DE09",
@@ -198,6 +238,18 @@
       ],
       "buildActionMask": "2147483647",
       "runOnlyForDeploymentPostprocessing": "0"
+    },
+    "5DA40DD10E360EB1BD06B52C": {
+      "isa": "PBXBuildFile",
+      "fileRef": "50CAD007C3EF381D16002C17"
+    },
+    "352D9BD30295C60F6BEE9DD1": {
+      "isa": "PBXBuildFile",
+      "fileRef": "332FC74FBF7DE1E98F7EB5D1"
+    },
+    "ED81382B3035CFF0C12EC3B4": {
+      "isa": "PBXBuildFile",
+      "fileRef": "EAFCF9FE8A3ABD2F6A63275A"
     },
     "FCBF1FC37CB6E28CC7D0BAB0": {
       "isa": "PBXBuildFile",
@@ -218,6 +270,9 @@
     "87DF60DE337FB58864343E39": {
       "isa": "PBXResourcesBuildPhase",
       "files": [
+        "5DA40DD10E360EB1BD06B52C",
+        "352D9BD30295C60F6BEE9DD1",
+        "ED81382B3035CFF0C12EC3B4",
         "FCBF1FC37CB6E28CC7D0BAB0",
         "C6667A5227CFF1D7D64A70B1",
         "1D9799D96D0F9614BCBD4E50",
@@ -230,10 +285,15 @@
       "isa": "PBXBuildFile",
       "fileRef": "8316EC4383F850FAE818CDCA"
     },
+    "898AE0D134FCC8103DB07182": {
+      "isa": "PBXBuildFile",
+      "fileRef": "1B1656078D603C80260681A1"
+    },
     "AF39DD055C3EF8226FBE929D": {
       "isa": "PBXFrameworksBuildPhase",
       "files": [
-        "4B17AF5E274C8DFC91D419A9"
+        "4B17AF5E274C8DFC91D419A9",
+        "898AE0D134FCC8103DB07182"
       ],
       "buildActionMask": "2147483647",
       "runOnlyForDeploymentPostprocessing": "0"
@@ -248,11 +308,21 @@
         ]
       }
     },
+    "58A94E583BD87AEA8F94A767": {
+      "isa": "PBXBuildFile",
+      "fileRef": "1B1656078D603C80260681A1",
+      "settings": {
+        "ATTRIBUTES": [
+          "CodeSignOnCopy"
+        ]
+      }
+    },
     "F84E2E2DADD87384FB55F258": {
       "isa": "PBXCopyFilesBuildPhase",
       "name": "Embed Frameworks",
       "files": [
-        "CFFF27C96089B93150F3553B"
+        "CFFF27C96089B93150F3553B",
+        "58A94E583BD87AEA8F94A767"
       ],
       "buildActionMask": "2147483647",
       "dstPath": "",
@@ -315,8 +385,10 @@
         "ENABLE_HARDENED_RUNTIME": "YES",
         "INFOPLIST_FILE": "Resources/Info.plist",
         "LD_RUNPATH_SEARCH_PATHS": "$(inherited) @executable_path/../Frameworks",
-        "MARKETING_VERSION": "1.0.0",
-        "CURRENT_PROJECT_VERSION": "10",
+        "HEADER_SEARCH_PATHS": "$(PROJECT_DIR)/Vendor/SMBHeaders",
+        "LIBRARY_SEARCH_PATHS": "$(PROJECT_DIR)/Vendor",
+        "MARKETING_VERSION": "1.0.1",
+        "CURRENT_PROJECT_VERSION": "11",
         "CLANG_ENABLE_OBJC_ARC": "YES",
         "SWIFT_OBJC_BRIDGING_HEADER": "Sources/Native/Shares.h"
       }
@@ -334,8 +406,10 @@
         "ENABLE_HARDENED_RUNTIME": "YES",
         "INFOPLIST_FILE": "Resources/Info.plist",
         "LD_RUNPATH_SEARCH_PATHS": "$(inherited) @executable_path/../Frameworks",
-        "MARKETING_VERSION": "1.0.0",
-        "CURRENT_PROJECT_VERSION": "10",
+        "HEADER_SEARCH_PATHS": "$(PROJECT_DIR)/Vendor/SMBHeaders",
+        "LIBRARY_SEARCH_PATHS": "$(PROJECT_DIR)/Vendor",
+        "MARKETING_VERSION": "1.0.1",
+        "CURRENT_PROJECT_VERSION": "11",
         "CLANG_ENABLE_OBJC_ARC": "YES",
         "SWIFT_OBJC_BRIDGING_HEADER": "Sources/Native/Shares.h"
       }

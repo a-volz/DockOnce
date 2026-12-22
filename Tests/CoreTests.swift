@@ -29,6 +29,8 @@ import Testing
         }
         #expect(Retry.delay(0, for: .timeout, automatic: false) == nil)
         #expect(Retry.delay(2, for: .system(-1), automatic: true) == nil)
+        #expect(Issue.from(-6602) == .mountFailed)
+        #expect(Retry.delay(3, for: .mountFailed, automatic: true) == 60)
         #expect(Issue.from(EAUTH) == .auth)
     }
     @Test func config() throws {

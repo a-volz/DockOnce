@@ -2,28 +2,32 @@ import Foundation
 
 enum Issue: Error, Equatable, LocalizedError {
     case address, duplicate, duplicateUser, account, auth, locked, denied, busy, offline, timeout, cancelled,
-        conflict, configuration, folder, permission, unsupported
+        conflict, configuration, folder, permission, unsupported, mountFailed
     case system(Int32)
     var errorDescription: String? { message }
     var message: String {
         switch self {
-        case .address: "Bitte einen Server oder smb://server/Freigabe ohne Zugangsdaten eingeben."
-        case .duplicateUser: "Dieses Konto existiert schon. Wähle es unter „Konto“ aus."
-        case .duplicate: "Diese Freigabe ist bereits eingerichtet."
-        case .account: "Konto fehlt oder passt nicht zum Server. Bitte neu einrichten."
-        case .auth: "Anmeldung fehlgeschlagen. Zugangsdaten prüfen."
-        case .locked: "Schlüsselbund gesperrt"
-        case .denied: "Kein Zugriff auf diese Freigabe."
-        case .busy: "Noch verbunden – in Verwendung"
-        case .offline: "Server nicht erreichbar"
-        case .timeout: "Zeitüberschreitung"
-        case .cancelled: "Abgebrochen"
-        case .conflict: "Anderweitig verbunden. Bitte im Finder prüfen."
-        case .configuration: "Konfiguration konnte nicht sicher gelesen oder gespeichert werden."
-        case .folder: "Ordner fehlt oder liegt außerhalb der Freigabe."
-        case .permission: "Zugriff verweigert. Lokales Netzwerk in den Systemeinstellungen prüfen."
-        case .unsupported: "SMB oder Anmeldung wird nicht unterstützt."
-        case .system(let code): "Systemfehler (\(code))"
+        case .address:
+            String(localized: "Bitte einen Server oder smb://server/Freigabe ohne Zugangsdaten eingeben.")
+        case .duplicateUser: String(localized: "Dieses Konto existiert schon. Wähle es unter „Konto“ aus.")
+        case .duplicate: String(localized: "Diese Freigabe ist bereits eingerichtet.")
+        case .account: String(localized: "Konto fehlt oder passt nicht zum Server. Bitte neu einrichten.")
+        case .auth: String(localized: "Anmeldung fehlgeschlagen. Zugangsdaten prüfen.")
+        case .locked: String(localized: "Schlüsselbund gesperrt")
+        case .denied: String(localized: "Kein Zugriff auf diese Freigabe.")
+        case .busy: String(localized: "Noch verbunden – in Verwendung")
+        case .mountFailed: String(localized: "macOS konnte die Freigabe nicht einbinden (−6602).")
+        case .offline: String(localized: "Server nicht erreichbar")
+        case .timeout: String(localized: "Zeitüberschreitung")
+        case .cancelled: String(localized: "Abgebrochen")
+        case .conflict: String(localized: "Anderweitig verbunden. Bitte im Finder prüfen.")
+        case .configuration:
+            String(localized: "Konfiguration konnte nicht sicher gelesen oder gespeichert werden.")
+        case .folder: String(localized: "Ordner fehlt oder liegt außerhalb der Freigabe.")
+        case .permission:
+            String(localized: "Zugriff verweigert. Lokales Netzwerk in den Systemeinstellungen prüfen.")
+        case .unsupported: String(localized: "SMB oder Anmeldung wird nicht unterstützt.")
+        case .system(let code): String(localized: "Systemfehler (\(code))")
         }
     }
     static func from(_ status: Int32) -> Self {
@@ -37,7 +41,8 @@ enum Issue: Error, Equatable, LocalizedError {
         case ENOENT, -5998, -6003: .folder
         case -6004, ENOTSUP, -5997, -5996: .unsupported
         case ETIMEDOUT: .timeout
-        case -6602, EHOSTDOWN, EHOSTUNREACH, ENETDOWN, ENETUNREACH, ECONNRESET, ECONNREFUSED, EPIPE, ENOTCONN,
+        case -6602: .mountFailed
+        case EHOSTDOWN, EHOSTUNREACH, ENETDOWN, ENETUNREACH, ECONNRESET, ECONNREFUSED, EPIPE, ENOTCONN,
             ENXIO:
             .offline
         default: .system(status)
@@ -156,7 +161,7 @@ struct Retry {
         if issue == .locked { return 30 }
         guard automatic else { return nil }
         switch issue {
-        case .offline, .timeout: break
+        case .offline, .timeout, .mountFailed: break
         case .system where count < 2: break
         default: return nil
         }

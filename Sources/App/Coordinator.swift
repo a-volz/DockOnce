@@ -10,14 +10,15 @@ enum Stage: Equatable {
     case failed(Issue)
     var label: String {
         switch self {
-        case .idle: "Getrennt"
-        case .waiting: "Wartet auf Netz"
-        case .queued: "Vorgemerkt"
-        case .connecting: "Verbindet …"
-        case .online: "Verbunden"
-        case .uncertain: "Verbindung unklar"
-        case .disconnecting: "Trennt …"
-        case .failed(let issue): issue == .auth || issue == .account ? "Anmeldung nötig" : issue.message
+        case .idle: String(localized: "Getrennt")
+        case .waiting: String(localized: "Wartet auf Netz")
+        case .queued: String(localized: "Vorgemerkt")
+        case .connecting: String(localized: "Verbindet …")
+        case .online: String(localized: "Verbunden")
+        case .uncertain: String(localized: "Verbindung unklar")
+        case .disconnecting: String(localized: "Trennt …")
+        case .failed(let issue):
+            issue == .auth || issue == .account ? String(localized: "Anmeldung nötig") : issue.message
         }
     }
 }
@@ -107,8 +108,10 @@ struct EditorID: Identifiable {
     var connected: Int { items.filter { mounted($0) != nil }.count }
     func stage(_ s: Share) -> Stage { state[s.id] ?? .idle }
     func label(_ s: Share) -> String {
-        if stage(s) == .idle && (config.suspended || config.paused.contains(s.id)) { return "Pausiert" }
-        if case .failed = stage(s), next[s.id] != nil { return "Wartet auf Verbindung" }
+        if stage(s) == .idle && (config.suspended || config.paused.contains(s.id)) {
+            return String(localized: "Pausiert")
+        }
+        if case .failed = stage(s), next[s.id] != nil { return String(localized: "Wartet auf Verbindung") }
         return stage(s).label
     }
     func statusIcon(_ s: Share) -> String {
@@ -258,7 +261,7 @@ struct EditorID: Identifiable {
                     try await SMAppService.mainApp.unregister()
                 }
             } catch {
-                loginIssue = "Das Anmeldeobjekt konnte nicht geändert werden."
+                loginIssue = String(localized: "Das Anmeldeobjekt konnte nicht geändert werden.")
             }
             login = SMAppService.mainApp.status
         }
@@ -640,7 +643,7 @@ struct EditorID: Identifiable {
             change.retained?[id] = nil
             change.blocked.remove(id)
             if change != config { _ = apply(change) }
-        } catch { problem = "Der Schlüsselbundeintrag konnte nicht entfernt werden." }
+        } catch { problem = String(localized: "Der Schlüsselbundeintrag konnte nicht entfernt werden.") }
     }
     func remove(_ s: Share, delete: Bool) {
         guard !isSaving else { return }

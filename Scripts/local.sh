@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 CONFIGURATION=Release Scripts/build.sh "$@"
 src=work/Derived/Build/Products/Release/DockOnce.app
 codesign --verify --strict --deep "$src"
-for f in "$src/Contents/MacOS/DockOnce" "$src/Contents/Frameworks/Sparkle.framework/Sparkle"; do
+for f in "$src/Contents/MacOS/DockOnce" "$src/Contents/Frameworks/Sparkle.framework/Sparkle" "$src/Contents/Frameworks/libsmb2.dylib"; do
   archs=" $(lipo -archs "$f") "
   [[ "$archs" == *" arm64 "* && "$archs" == *" x86_64 "* ]] || exit 1
 done

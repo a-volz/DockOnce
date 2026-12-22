@@ -38,6 +38,20 @@
             guard !discovery.denied else { throw Issue.configuration }
             print("PASS Bonjour unknown, unrelated error, policy denial, recovery")
             let host = try Target.parse("smb://nas.test:1445").target
+            let visible = ShareListing.folders([".", "..", ".DS_Store", "a/b", "one", "one", "x\\y", "Büro 2"])
+            guard Set(visible) == ["one", "Büro 2"] else { throw Issue.configuration }
+            let folderTarget = try Target.parse("nas.test/Example").target
+            do {
+                _ = try await ShareListing().directories(folderTarget, path: "../outside", secret: nil)
+                throw Issue.configuration
+            } catch Issue.address {}
+            let en = Bundle.main.preferredLocalizations.first == "en"
+            let count = 2
+            guard String(localized: "\(count) ausgewählt") == (en ? "2 selected" : "2 ausgewählt"),
+                Issue.system(42).message == (en ? "System error (42)" : "Systemfehler (42)"),
+                Stage.online.label == (en ? "Connected" : "Verbunden")
+            else { throw Issue.configuration }
+            print("PASS subfolder filtering, path validation and localization", en ? "en" : "de")
             let shares = ShareListing.targets(
                 ["Fotos", "fotos", "Musik & Hörbücher", "../a", "IPC$", "a/b", ""], on: host)
             guard shares.count == 2, shares.allSatisfy({ $0.server == host.server }),
