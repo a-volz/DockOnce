@@ -71,7 +71,16 @@ struct EditorID: Identifiable {
     var problem: String?
     var readOnly = false
     var online = false
-    var selection: UUID?
+    private var selectedID: UUID?
+    var selectedShare: Share? { selectedID.flatMap(lookup) ?? items.first }
+    var selection: UUID? {
+        get { selectedShare?.id }
+        set {
+            // Clicking the list background can propose an empty selection.
+            guard let newValue, lookup(newValue) != nil else { return }
+            selectedID = newValue
+        }
+    }
     var editor: EditorID?
     let discovery = Discovery()
     var login = SMAppService.mainApp.status
@@ -687,7 +696,7 @@ struct EditorID: Identifiable {
             established.remove(id)
             uncertain.remove(id)
         }
-        selection = changes.first?.id ?? selection.flatMap { lookup($0)?.id } ?? items.first?.id
+        if let first = changes.first { selection = first.id }
         for id in affected {
             cancel(id)
             attempted.remove(id)
@@ -726,7 +735,7 @@ struct EditorID: Identifiable {
         }
         guard apply(change) else { return }
         cancel(s.id)
-        selection = items.first?.id
+        if selectedID == s.id { selectedID = nil }
         if let id = s.account, delete { Task { await discard(id) } }
         pump()
     }

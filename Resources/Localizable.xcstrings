@@ -851,23 +851,6 @@
         }
       }
     },
-    "Freigabe auswählen": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Freigabe auswählen"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Select a Share"
-          }
-        }
-      }
-    },
     "Adresse": {
       "extractionState": "manual",
       "localizations": {

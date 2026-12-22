@@ -45,6 +45,12 @@
       "sourceTree": "<group>",
       "lastKnownFileType": "sourcecode.swift"
     },
+    "9814CFF91F9BF9119C394CA9": {
+      "isa": "PBXFileReference",
+      "path": "Sources/App/ShareSidebar.swift",
+      "sourceTree": "<group>",
+      "lastKnownFileType": "sourcecode.swift"
+    },
     "6205A71D665DD90132C3F2E0": {
       "isa": "PBXFileReference",
       "path": "Sources/Core/Model.swift",
@@ -150,6 +156,7 @@
         "3610000B6AB7920415734EA9",
         "E31F158D888436AF8BF08281",
         "B2A5F3A82BED4027F43E9C9C",
+        "9814CFF91F9BF9119C394CA9",
         "6205A71D665DD90132C3F2E0",
         "AA2EDBA973C2E68D80959FEA",
         "C5342228B8D307612E0155DC",
@@ -194,6 +201,10 @@
       "isa": "PBXBuildFile",
       "fileRef": "B2A5F3A82BED4027F43E9C9C"
     },
+    "B142ABCBC51006770BFE8B27": {
+      "isa": "PBXBuildFile",
+      "fileRef": "9814CFF91F9BF9119C394CA9"
+    },
     "8F92AD2C16718BB808D32710": {
       "isa": "PBXBuildFile",
       "fileRef": "6205A71D665DD90132C3F2E0"
@@ -219,6 +230,7 @@
         "F2DA65F70BBA8AD2FE78F273",
         "BD4EF8A617F13785DAC06475",
         "6FB0BA8B2AF36488C3E70C11",
+        "B142ABCBC51006770BFE8B27",
         "8F92AD2C16718BB808D32710",
         "2A3A068A94E9E4A81627DE09",
         "F98B220E728A9FA65EBAFABD",
@@ -375,8 +387,8 @@
         "LD_RUNPATH_SEARCH_PATHS": "$(inherited) @executable_path/../Frameworks",
         "HEADER_SEARCH_PATHS": "$(PROJECT_DIR)/Vendor/MacSMBHeaders",
         "LIBRARY_SEARCH_PATHS": "$(PROJECT_DIR)/Vendor",
-        "MARKETING_VERSION": "1.0.3",
-        "CURRENT_PROJECT_VERSION": "13",
+        "MARKETING_VERSION": "1.0.4",
+        "CURRENT_PROJECT_VERSION": "14",
         "CLANG_ENABLE_OBJC_ARC": "YES",
         "SWIFT_OBJC_BRIDGING_HEADER": "Sources/Native/Shares.h"
       }
@@ -396,8 +408,8 @@
         "LD_RUNPATH_SEARCH_PATHS": "$(inherited) @executable_path/../Frameworks",
         "HEADER_SEARCH_PATHS": "$(PROJECT_DIR)/Vendor/MacSMBHeaders",
         "LIBRARY_SEARCH_PATHS": "$(PROJECT_DIR)/Vendor",
-        "MARKETING_VERSION": "1.0.3",
-        "CURRENT_PROJECT_VERSION": "13",
+        "MARKETING_VERSION": "1.0.4",
+        "CURRENT_PROJECT_VERSION": "14",
         "CLANG_ENABLE_OBJC_ARC": "YES",
         "SWIFT_OBJC_BRIDGING_HEADER": "Sources/Native/Shares.h"
       }

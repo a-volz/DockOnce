@@ -138,6 +138,23 @@
             guard multi.lookup(source.id) == source, multi.lookup(removedID) == nil,
                 multi.lookup(replacement.id) == replacement, try store.read().items.count == 3
             else { throw Issue.configuration }
+            let sidebar = Coordinator(store: Store(temp.appending(path: "sidebar.json")), snapshot: { [] })
+            sidebar.config.items = [source] + additional
+            guard sidebar.selection == source.id else { throw Issue.configuration }
+            sidebar.selection = additional[1].id
+            sidebar.selection = nil
+            sidebar.selection = UUID()
+            guard sidebar.selectedShare == additional[1] else { throw Issue.configuration }
+            sidebar.remove(additional[0], delete: false)
+            guard sidebar.selection == additional[1].id else { throw Issue.configuration }
+            sidebar.remove(additional[1], delete: false)
+            guard sidebar.selection == source.id else { throw Issue.configuration }
+            sidebar.selection = nil
+            guard sidebar.selection == source.id else { throw Issue.configuration }
+            sidebar.remove(source, delete: false)
+            guard sidebar.selectedShare == nil else { throw Issue.configuration }
+            sidebar.stop()
+            print("PASS first row, empty clicks, stale IDs, selection after deletion, empty sidebar")
             multi.stop()
             print("PASS independent mounts for two additional shares, original retained")
 

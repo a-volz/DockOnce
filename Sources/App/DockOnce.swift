@@ -357,7 +357,6 @@ private struct GearSurface: ViewModifier {
 struct SharesView: View {
     @Bindable var model: Coordinator
     @State private var remove: Share?
-    var selected: Share? { model.selection.flatMap { model.lookup($0) } }
     var body: some View {
         VStack(spacing: 0) {
             shares
@@ -418,19 +417,17 @@ struct SharesView: View {
                 ).disabled(model.readOnly)
                 Spacer()
             }.frame(maxWidth: .infinity)
-        } else {
+        } else if let selected = model.selectedShare {
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
-                    List(model.items, selection: $model.selection) { s in
-                        HStack {
-                            Image(systemName: model.statusIcon(s)).foregroundStyle(
-                                model.stage(s) == .online ? Color.green : .secondary)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(s.label).fontWeight(.medium)
-                                Text(s.target.host).font(.caption).foregroundStyle(.secondary)
-                            }.lineLimit(1)
-                        }.padding(.vertical, 4).tag(s.id)
-                    }.listStyle(.inset).scrollContentBackground(.hidden)
+                    ShareSidebar(
+                        rows: model.items.map { share in
+                            ShareSidebar.Row(
+                                id: share.id, name: share.label, host: share.target.host,
+                                symbol: model.statusIcon(share), connected: model.stage(share) == .online)
+                        }, selection: selected.id
+                    ) { model.selection = $0 }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     Divider()
                     HStack {
                         Button {
@@ -442,7 +439,7 @@ struct SharesView: View {
                             remove = selected
                         } label: {
                             Image(systemName: "minus")
-                        }.help(String(localized: "Freigabe entfernen")).disabled(selected == nil)
+                        }.help(String(localized: "Freigabe entfernen")).disabled(model.isSaving || model.readOnly)
                         Spacer()
                         Button {
                             model.refresh(resume: true)
@@ -452,11 +449,7 @@ struct SharesView: View {
                     }.buttonStyle(.borderless).padding(12)
                 }.frame(width: 218).background(Color(nsColor: .controlBackgroundColor))
                 Divider()
-                if let s = selected {
-                    details(s)
-                } else {
-                    ContentUnavailableView(String(localized: "Freigabe auswählen"), systemImage: "folder")
-                }
+                details(selected)
             }
         }
     }

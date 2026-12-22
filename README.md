@@ -27,7 +27,7 @@ Unter **Einstellungen** kannst du den Autostart und das Menüleistensymbol aussc
 
 ## Entwicklung
 
-Für den Build werden Xcode mit dem macOS-27-SDK und Swift 6 sowie ein eigenes Signierungsteam benötigt. Passe Team und Bundle-ID für eigene Builds an. Für Version 1.0.3 lade das [SMB-Paket](https://github.com/a-volz/DockOnce/releases/download/v1.0.3/DockOnce-SMB-1.0.3.tar.gz) herunter und entpacke es direkt unter `Vendor/MacSMB` (ohne zusätzlichen Unterordner). Das Buildskript prüft dessen Dateien gegen `Scripts/MacSMB.sha256`. Es lädt Sparkle 2.10.0 bei Bedarf und prüft die SHA-256-Prüfsumme.
+Für den Build werden Xcode mit dem macOS-27-SDK und Swift 6 sowie ein eigenes Signierungsteam benötigt. Passe Team und Bundle-ID für eigene Builds an. Für Version 1.0.4 lade das [SMB-Paket](https://github.com/a-volz/DockOnce/releases/download/v1.0.4/DockOnce-SMB-1.0.4.tar.gz) herunter und entpacke es direkt unter `Vendor/MacSMB` (ohne zusätzlichen Unterordner). Das Buildskript prüft dessen Dateien gegen `Scripts/MacSMB.sha256`. Es lädt Sparkle 2.10.0 bei Bedarf und prüft die SHA-256-Prüfsumme.
 
 ```sh
 swift test
