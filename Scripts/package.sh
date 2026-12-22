@@ -34,6 +34,8 @@ PY
 )
 Vendor/bin/sign_update --account "$account" --verify "$zip" "$sig"
 Vendor/bin/sign_update --account "$account" --verify "$out/appcast.xml"
-sourceArchive=libsmb2-7.0.0.tar.gz
-cp work/libsmb2-7.tar.gz "$out/$sourceArchive"
+sourceArchive="DockOnce-SMB-$ver.tar.gz"
+(cd Vendor/MacSMB && shasum -a 256 -c ../../Scripts/MacSMB.sha256 > /dev/null)
+cut -c 67- Scripts/MacSMB.sha256 > "$dest/smb-files"
+COPYFILE_DISABLE=1 tar -czf "$out/$sourceArchive" --no-mac-metadata --uid 0 --gid 0 --uname root --gname wheel -C Vendor/MacSMB -T "$PWD/$dest/smb-files"
 (cd "$out" && shasum -a 256 "DockOnce-$ver.zip" "$sourceArchive" > SHA256SUMS)

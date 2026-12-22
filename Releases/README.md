@@ -15,7 +15,7 @@ Quellcode und Veröffentlichungen liegen unter [a-volz/DockOnce](https://github.
 3. Archiv exportieren und bei Apple einreichen.
 
 ```sh
-version=1.0.1
+version=1.0.2
 dest="work/release-$version"
 Scripts/archive.sh "$dest"
 xcrun notarytool submit "$dest/notary.zip" --keychain-profile "$NOTARY_PROFILE" --wait
@@ -29,10 +29,10 @@ git tag -a "v$version" -m "DockOnce $version"
 git push origin "v$version"
 gh release create "v$version" --repo a-volz/DockOnce --verify-tag --draft \
   --title "DockOnce $version" --notes-file "Releases/$version.md" \
-  "$dest/assets/DockOnce-$version.zip" "$dest/assets/appcast.xml" "$dest/assets/SHA256SUMS" "$dest/assets/libsmb2-7.0.0.tar.gz"
+  "$dest/assets/DockOnce-$version.zip" "$dest/assets/appcast.xml" "$dest/assets/SHA256SUMS" "$dest/assets/DockOnce-SMB-$version.tar.gz"
 ```
 
-5. Den Entwurf und alle vier Dateien einschließlich des zugehörigen libsmb2-Quellarchivs prüfen. Stabile Version inklusive Feed gemeinsam veröffentlichen.
+5. Den Entwurf und alle vier Dateien einschließlich des zugehörigen SMB-Quellarchivs prüfen. Stabile Version inklusive Feed gemeinsam veröffentlichen.
 
 ```sh
 gh release edit "v$version" --repo a-volz/DockOnce --draft=false --latest

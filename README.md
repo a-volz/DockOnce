@@ -25,7 +25,7 @@ Unter **Einstellungen** kannst du den Autostart und das Menüleistensymbol aussc
 
 ## Entwicklung
 
-Für den Build werden Xcode mit dem macOS-27-SDK und Swift 6 sowie ein eigenes Signierungsteam benötigt. Passe Team und Bundle-ID für eigene Builds an. Beim ersten Aufruf lädt das Buildskript Sparkle 2.10.0 und libsmb2 7.0.0 und prüft beide SHA-256-Prüfsummen.
+Für den Build werden Xcode mit dem macOS-27-SDK und Swift 6 sowie ein eigenes Signierungsteam benötigt. Passe Team und Bundle-ID für eigene Builds an. Für Version 1.0.2 lade das [SMB-Paket](https://github.com/a-volz/DockOnce/releases/download/v1.0.2/DockOnce-SMB-1.0.2.tar.gz) herunter und entpacke es direkt unter `Vendor/MacSMB` (ohne zusätzlichen Unterordner). Das Buildskript prüft dessen Dateien gegen `Scripts/MacSMB.sha256`. Es lädt Sparkle 2.10.0 bei Bedarf und prüft die SHA-256-Prüfsumme.
 
 ```sh
 swift test
@@ -33,6 +33,6 @@ Scripts/local.sh -allowProvisioningUpdates
 Scripts/test.sh
 ```
 
-Der lokale Build liegt in `Build/DockOnce.app`. Lokale Builds haben keinen öffentlichen Updatekanal. Die Auswahl nutzt [libsmb2 7.0.0](https://github.com/sahlberg/libsmb2/releases/tag/libsmb2-7.0.0) als dynamische Bibliothek. Der unveränderte Quellcode wird mit dem Release bereitgestellt. Das Einbinden übernimmt macOS über NetFS. Wenn ein Server keine Liste liefert, kann eine vollständige SMB-Adresse eingegeben werden.
+Der lokale Build liegt in `Build/DockOnce.app`. Lokale Builds haben keinen öffentlichen Updatekanal. Die Auswahl nutzt eine angepasste dynamische libsmb2-Bibliothek mit MIT Kerberos 1.22.2 und Apple-Local-KDC-Unterstützung. Bei passenden Servern verwendet sie IAKERB für lokale Mac-Konten. Nach einer abgelehnten Anmeldung erfolgt kein automatischer Wechsel zu NTLM. Das SMB-Paket enthält die Bibliotheksquellen, Änderungen, Lizenzhinweise und die universelle macOS-Kerberos-Bibliothek. Zum Neubauen von Kerberos im Paketstamm `python3 Tools/build-kerberos.py` ausführen. Das Einbinden übernimmt macOS über NetFS. Wenn ein Server keine Liste liefert, kann eine vollständige SMB-Adresse eingegeben werden.
 
 [Release-Ablauf](Releases/README.md) · [Lizenzhinweise zu Sparkle](Resources/Sparkle-LICENSE.txt) · [libsmb2 (LGPL 2.1 oder neuer)](Resources/libsmb2-LICENSE.txt)
