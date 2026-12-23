@@ -91,33 +91,22 @@ extension Lifecycle {
     }
 
     @objc private func statusClick(_ button: NSStatusBarButton) {
-        guard let event = NSApp.currentEvent, event.type == .rightMouseUp else {
-            show()
+        guard NSApp.currentEvent?.type == .rightMouseUp else {
+            // Focus only once the status bar has finished tracking the click.
+            DispatchQueue.main.async { [weak self] in self?.show(fromStatusItem: true) }
             return
         }
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        populateMenu(menu)
-        // The mirrored status item can belong to a different display than its window.
-        let mouse = NSEvent.mouseLocation
-        let local = button.convert(event.locationInWindow, from: nil)
-        let displays = NSScreen.screens
-        let height = displays.first(where: { $0.frame.contains(mouse) }).map {
-            let inset = $0.frame.maxY - $0.visibleFrame.maxY
-            return inset > 0 ? inset : max($0.safeAreaInsets.top, NSStatusBar.system.thickness)
-        } ?? NSStatusBar.system.thickness
-        let point = Self.menuAnchor(mouse, offset: local.x - button.bounds.minX,
-            width: button.bounds.width, barHeight: height, screens: displays.map(\.frame))
-        button.highlight(true)
-        defer { button.highlight(false) }
-        menu.popUp(positioning: nil, at: point, in: nil)
+        showStatusMenu(NSMenu(), button: button)
     }
 
-    static func menuAnchor(_ mouse: NSPoint, offset: CGFloat, width: CGFloat,
-        barHeight: CGFloat, screens: [NSRect]) -> NSPoint {
-        guard let screen = screens.first(where: { $0.contains(mouse) }) else { return mouse }
-        let dx = (0...width).contains(offset) ? offset : width / 2
-        return NSPoint(x: max(screen.minX, mouse.x - dx), y: screen.maxY - barHeight)
+    private func showStatusMenu(_ menu: NSMenu, button: NSStatusBarButton) {
+        guard let item = statusItem, item.menu == nil else { return }
+        menu.autoenablesItems = false
+        populateMenu(menu)
+        // Let AppKit anchor and track the menu on the clicked display.
+        item.menu = menu
+        defer { item.menu = nil }
+        button.performClick(nil)
     }
 
     func populateMenu(_ menu: NSMenu) {
@@ -186,6 +175,7 @@ extension Lifecycle {
     func windowWillClose(_ notification: Notification) {
         guard let win = notification.object as? NSWindow else { return }
         if win === panel {
+            model.selection = nil
             model.closeFinderAccess()
             panel = nil
         }
@@ -254,7 +244,7 @@ extension Lifecycle {
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationWillTerminate(_ notification: Notification) { model.stop() }
-    func show() {
+    func show(fromStatusItem: Bool = false) {
         installWindowCommands()
         if panel == nil {
             let split = NSSplitViewController()
@@ -303,12 +293,29 @@ extension Lifecycle {
             panel = win
         }
         model.login = SMAppService.mainApp.status
-        NSApp.activate()
-        panel?.makeKeyAndOrderFront(nil)
+        if let panel {
+            if panel.isMiniaturized { panel.deminiaturize(nil) }
+            panel.makeKeyAndOrderFront(nil)
+            if fromStatusItem {
+                // A direct click explicitly requests foreground focus for this accessory app.
+                NSApp.activate(ignoringOtherApps: true)
+            } else {
+                NSApp.activate()
+            }
+            (panel.attachedSheet ?? panel).makeKey()
+        }
         notifications?.requestIfNeeded()
         model.refresh()
     }
     #if DEBUG
+        private final class MenuProbe: NSObject, NSMenuDelegate {
+            var opened = false
+            func menuWillOpen(_ menu: NSMenu) {
+                opened = true
+                menu.perform(#selector(NSMenu.cancelTracking), with: nil, afterDelay: 0.05, inModes: [.eventTracking])
+            }
+        }
+
         func selfCheck() async {
             let menu = NSMenu()
             menu.autoenablesItems = false
@@ -325,6 +332,23 @@ extension Lifecycle {
             menu.performActionForItem(at: menu.numberOfItems - 1)
             guard invoked else { exit(1) }
             print("PASS lazy menu creation, refresh and action delivery")
+            setSymbolVisible(true)
+            guard let button = statusItem?.button else { exit(1) }
+            statusClick(button)
+            do {
+                try await Diagnostics.until { NSApp.isActive && self.panel?.isKeyWindow == true }
+                let probe = MenuProbe()
+                menu.delegate = probe
+                showStatusMenu(menu, button: button)
+                guard probe.opened, statusItem?.menu == nil, button.action == #selector(statusClick(_:))
+                else { print("FAIL native status menu", probe.opened); exit(1) }
+                print("PASS native status menu and restored button action")
+                panel?.orderOut(nil)
+                statusClick(button)
+                try await Diagnostics.until { NSApp.isActive && self.panel?.isKeyWindow == true }
+                print("PASS status action activates new and hidden window")
+            } catch { print("FAIL status focus", error); exit(1) }
+            panel?.close()
             setSymbolVisible(false)
             guard statusItem == nil else { exit(1) }
             _ = applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
@@ -519,6 +543,15 @@ struct SharesView: View {
             }.frame(maxWidth: .infinity)
         } else if let selected = model.selectedShare {
             details(selected)
+        } else {
+            VStack(spacing: 12) {
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable().frame(width: 88, height: 88).accessibilityHidden(true)
+                Text(String(localized: "Wähle eine Freigabe in der Seitenleiste aus."))
+                    .font(.headline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            }
+            .padding()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
     func details(_ s: Share) -> some View {

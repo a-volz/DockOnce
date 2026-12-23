@@ -1,6 +1,23 @@
 {
   "sourceLanguage": "de",
   "strings": {
+    "Wähle eine Freigabe in der Seitenleiste aus.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle eine Freigabe in der Seitenleiste aus."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select a share in the sidebar."
+          }
+        }
+      }
+    },
     "Server hat die Anmeldung abgelehnt. Konto und Domäne prüfen.": {
       "extractionState": "manual",
       "localizations": {

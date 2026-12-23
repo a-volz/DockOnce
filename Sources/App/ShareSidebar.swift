@@ -15,7 +15,7 @@ struct ShareSidebar: NSViewRepresentable {
     let rows: [Row]
     let selection: UUID?
     let dragURL: (UUID) -> URL?
-    let select: (UUID) -> Void
+    let select: (UUID?) -> Void
 
     func makeCoordinator() -> DataSource { DataSource() }
 
@@ -57,7 +57,13 @@ struct ShareSidebar: NSViewRepresentable {
         override func mouseDown(with event: NSEvent) {
             let point = convert(event.locationInWindow, from: nil)
             let index = row(at: point)
-            guard index >= 0, let group = item(atRow: index) as? Group else {
+            if index < 0 {
+                // A collapsed group may still have a logical selection with no visible row.
+                window?.makeFirstResponder(self)
+                (dataSource as? DataSource)?.clearSelection(in: self)
+                return
+            }
+            guard let group = item(atRow: index) as? Group else {
                 super.mouseDown(with: event)
                 return
             }
@@ -118,7 +124,7 @@ struct ShareSidebar: NSViewRepresentable {
         private var updating = false
         private var collapsing = false
         var dragURL: ((UUID) -> URL?)?
-        var select: ((UUID) -> Void)?
+        var select: ((UUID?) -> Void)?
 
         func update(_ tree: NSOutlineView, rows: [Row], selection: UUID?) {
             updating = true
@@ -144,7 +150,18 @@ struct ShareSidebar: NSViewRepresentable {
             showSelection(tree, reveal: changed)
         }
 
+        func clearSelection(in tree: NSOutlineView) {
+            guard selection != nil else { return }
+            selection = nil
+            tree.deselectAll(nil)
+            select?(nil)
+        }
+
         private func showSelection(_ tree: NSOutlineView, reveal: Bool) {
+            guard let selection else {
+                if tree.selectedRow >= 0 { tree.deselectAll(nil) }
+                return
+            }
             for group in groups {
                 guard let item = group.children.first(where: { $0.row.id == selection }) else { continue }
                 if reveal && !tree.isItemExpanded(group) { tree.expandItem(group) }

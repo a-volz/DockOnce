@@ -170,16 +170,6 @@
             guard Coordinator.matchesRoot(folder, folder), !Coordinator.matchesRoot(temp, folder),
                 !Coordinator.matchesRoot(source.target.url, folder) else { throw Issue.configuration }
             let disk = Volume(path: folder.path, target: source.target, user: nil)
-            let screens = [NSRect(x: 0, y: 0, width: 1440, height: 900),
-                NSRect(x: -1920, y: 120, width: 1920, height: 1080),
-                NSRect(x: 1440, y: -300, width: 1440, height: 900)]
-            guard Lifecycle.menuAnchor(NSPoint(x: -1850, y: 1192), offset: 10, width: 32,
-                barHeight: 24, screens: screens) == NSPoint(x: -1860, y: 1176),
-                Lifecycle.menuAnchor(NSPoint(x: 1816, y: 588), offset: -500, width: 32,
-                barHeight: 24, screens: screens) == NSPoint(x: 1800, y: 576)
-            else { throw Issue.configuration }
-            print("PASS menu placement on offset displays")
-
             let monitor = Coordinator(store: Store(temp.appending(path: "alerts.json")), snapshot: { [] })
             var sample = source
             sample.reconnect = false
@@ -219,7 +209,7 @@
             print("PASS connection loss, transient outages, deduplication, recovery and manual pause")
             let sidebar = Coordinator(store: Store(temp.appending(path: "sidebar.json")), snapshot: { [disk] })
             sidebar.config.items = [source] + additional
-            guard sidebar.selection == source.id else { throw Issue.configuration }
+            guard sidebar.selection == nil else { throw Issue.configuration }
             sidebar.volumes = [disk]
             guard sidebar.dragURL(source.id) == nil else { throw Issue.configuration }
             sidebar.state[source.id] = .online
@@ -233,6 +223,13 @@
                 ShareSidebar.Row(id: s.id, name: s.label, server: s.id == replacement.id ? "smb://other.test" : s.target.server,
                     deviceName: "Studio", symbol: "checkmark.circle.fill", connected: true)
             }
+            dragSource.select = { sidebar.selection = $0 }
+            dragSource.update(table, rows: rows, selection: sidebar.selection)
+            guard table.selectedRow == -1 else { throw Issue.configuration }
+            table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+            guard sidebar.selection == source.id else { throw Issue.configuration }
+            dragSource.clearSelection(in: table)
+            guard sidebar.selection == nil, table.selectedRow == -1 else { throw Issue.configuration }
             dragSource.update(table, rows: rows, selection: source.id)
             dragSource.dragURL = sidebar.authorizedDragURL
             let group = dragSource.groups[0]
@@ -248,6 +245,12 @@
             guard table.numberOfRows == 3, table.selectedRow == -1 else { throw Issue.configuration }
             table.expandItem(dragSource.groups[0])
             guard table.selectedRow == 1 else { throw Issue.configuration }
+            table.collapseItem(dragSource.groups[0])
+            dragSource.clearSelection(in: table)
+            dragSource.update(table, rows: rows, selection: sidebar.selection)
+            table.expandItem(dragSource.groups[0])
+            guard table.selectedRow == -1, sidebar.selection == nil else { throw Issue.configuration }
+            print("PASS empty initial selection, deselection and refresh")
             print("PASS device tree, independent servers, collapse and selection restore")
             let savedGrant = try folder.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
                 includingResourceValuesForKeys: nil, relativeTo: nil)
@@ -304,18 +307,20 @@
             print("PASS local drag URL, disconnected and replaced mounts")
             sidebar.selection = additional[1].id
             sidebar.selection = nil
+            guard sidebar.selectedShare == nil else { throw Issue.configuration }
+            sidebar.selection = additional[1].id
             sidebar.selection = UUID()
             guard sidebar.selectedShare == additional[1] else { throw Issue.configuration }
             sidebar.remove(additional[0], delete: false)
             guard sidebar.selection == additional[1].id else { throw Issue.configuration }
             sidebar.remove(additional[1], delete: false)
-            guard sidebar.selection == source.id else { throw Issue.configuration }
+            guard sidebar.selection == nil else { throw Issue.configuration }
             sidebar.selection = nil
-            guard sidebar.selection == source.id else { throw Issue.configuration }
+            guard sidebar.selection == nil else { throw Issue.configuration }
             sidebar.remove(source, delete: false)
             guard sidebar.selectedShare == nil else { throw Issue.configuration }
             sidebar.stop()
-            print("PASS first row, empty clicks, stale IDs, selection after deletion, empty sidebar")
+            print("PASS no default row, empty clicks, stale IDs, selection after deletion, empty sidebar")
             multi.stop()
             print("PASS independent mounts for two additional shares, original retained")
 

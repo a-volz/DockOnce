@@ -71,12 +71,11 @@ struct EditorID: Identifiable {
     var readOnly = false
     var online = false
     private var selectedID: UUID?
-    var selectedShare: Share? { selectedID.flatMap(lookup) ?? items.first }
+    var selectedShare: Share? { selectedID.flatMap(lookup) }
     var selection: UUID? {
         get { selectedShare?.id }
         set {
-            // Clicking the list background can propose an empty selection.
-            guard let newValue, lookup(newValue) != nil else { return }
+            if let newValue, lookup(newValue) == nil { return }
             selectedID = newValue
         }
     }
@@ -267,7 +266,6 @@ struct EditorID: Identifiable {
             config.begin(session)
             // A manual connection is not an instruction to mount on the next launch.
             config.manual.removeAll()
-            selection = items.first?.id
         } catch {
             readOnly = true
             problem = Issue.configuration.message
