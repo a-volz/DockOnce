@@ -1,6 +1,7 @@
 #if DEBUG
     import AppKit
     import Foundation
+    import Synchronization
     import Network
     import dnssd
     import ServiceManagement
@@ -207,6 +208,7 @@
             guard sent.count == 2, cleared.count == 2 else { throw Issue.configuration }
             monitor.stop()
             print("PASS connection loss, transient outages, deduplication, recovery and manual pause")
+            try await verifyRecovery(temp, first)
             let sidebar = Coordinator(store: Store(temp.appending(path: "sidebar.json")), snapshot: { [disk] })
             sidebar.config.items = [source] + additional
             guard sidebar.selection == nil else { throw Issue.configuration }
@@ -376,6 +378,92 @@
                 "PASS retry, event coalescing, cancellation, pause persistence, resume, removal, authentication stop"
             )
         }
+        static func verifyRecovery(_ temp: URL, _ item: Share) async throws {
+            let disk = Volume(path: "/Volumes/Fixture", target: item.target, user: nil, mountID: 1)
+            let disks = Mutex([disk])
+            let status = Mutex(Volumes.Health.stale)
+            let ejects = Mutex(0)
+            let busy = Mutex(true)
+            var mounts = 0
+            let model = Coordinator(store: Store(temp.appending(path: "health.json")),
+                snapshot: { disks.withLock { $0 } }) { _, _ in
+                    mounts += 1
+                    disks.withLock { $0 = [disk] }
+                    return [disk.path]
+                }
+            defer { model.stop() }
+            model.config.items = [item]
+            model.online = true
+            model.readHealth = { _ in status.withLock { $0 } }
+            model.reachable = { _ in true }
+            model.ejectStale = { _ in
+                ejects.withLock { $0 += 1 }
+                if busy.withLock({ $0 }) { throw Issue.busy }
+                disks.withLock { $0 = [] }
+            }
+            model.repairGrace = .zero
+            var lost = 0
+            var back = 0
+            model.alerts = ConnectionAlerts(delay: .milliseconds(5), send: { _ in lost += 1 },
+                clear: { _ in }, restored: { _ in back += 1 })
+            model.refresh()
+            try await until { model.stage(item) == .online }
+            model.refresh(resume: true)
+            try await until { lost == 1 }
+            guard ejects.withLock({ $0 }) == 0 else { throw Issue.configuration }
+            model.refresh()
+            try await until { ejects.withLock { $0 } == 1 }
+            try await Task.sleep(for: .milliseconds(80))
+            guard mounts == 0, back == 0, model.stage(item) == .uncertain,
+                ejects.withLock({ $0 }) == 1 else { throw Issue.configuration }
+            status.withLock { $0 = .responsive }
+            model.refresh()
+            try await until { back == 1 }
+            model.refresh()
+            try await Task.sleep(for: .milliseconds(60))
+            guard back == 1, lost == 1 else { throw Issue.configuration }
+            print("PASS health stale mount, busy protection, cooldown and in-place recovery")
+
+            // A replacement in Finder does not count as an automatic repair.
+            var replacement = disk
+            replacement.mountID = 2
+            disks.withLock { $0 = [replacement] }
+            busy.withLock { $0 = false }
+            status.withLock { $0 = .stale }
+            model.refresh(resume: true)
+            try await until { lost == 2 }
+            model.refresh()
+            try await until { mounts == 1 && back == 2 }
+            guard ejects.withLock({ $0 }) == 2 else { throw Issue.configuration }
+            status.withLock { $0 = .unavailable }
+            model.refresh(resume: true)
+            try await until { lost == 3 }
+            status.withLock { $0 = .responsive }
+            model.connect(item)
+            try await until { model.stage(item) == .online }
+            guard back == 2, mounts == 1 else { throw Issue.configuration }
+            print("PASS recovery remount after clean eject, manual connect stays silent")
+
+            let calls = Mutex(0)
+            model.healthTimeout = .milliseconds(15)
+            model.readHealth = { _ in
+                calls.withLock { $0 += 1 }
+                Thread.sleep(forTimeInterval: 0.2)
+                return .responsive
+            }
+            model.refresh(resume: true)
+            try await until { lost == 4 }
+            for _ in 0..<20 { model.refresh() }
+            try await Task.sleep(for: .milliseconds(270))
+            guard calls.withLock({ $0 }) == 1, back == 2, model.stage(item) == .uncertain,
+                ejects.withLock({ $0 }) == 2 else { throw Issue.configuration }
+            disks.withLock { $0 = [replacement] }
+            model.refresh()
+            try await until { model.stage(item) == .online }
+            guard back == 2 else { throw Issue.configuration }
+            print("PASS health timeout, no duplicate work, late results ignored, Finder replacement silent")
+        }
+
         static func until(_ condition: () -> Bool) async throws {
             for _ in 0..<150 {
                 if condition() { return }

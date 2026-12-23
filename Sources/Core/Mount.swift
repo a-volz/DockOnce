@@ -16,7 +16,35 @@ enum Volumes {
                 withUnsafeBytes(of: &field) { String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self) }
             }
             guard str(&fs.f_fstypename) == "smbfs", fs.f_owner == getuid() else { return nil }
-            return parse(str(&fs.f_mntfromname), path: str(&fs.f_mntonname))
+            var disk = parse(str(&fs.f_mntfromname), path: str(&fs.f_mntonname))
+            disk?.mountID = identity(fs.f_fsid)
+            return disk
+        }
+    }
+
+    private static func identity(_ id: fsid_t) -> UInt64 {
+        UInt64(UInt32(bitPattern: id.val.0)) << 32 | UInt64(UInt32(bitPattern: id.val.1))
+    }
+
+    enum Health: Sendable { case responsive, stale, unavailable, changed }
+
+    // Only on a bounded worker queue. statfs encourages the SMB client to
+    // refresh cached volume data. Its result alone can be cached on error.
+    static func health(_ disk: Volume) -> Health {
+        guard snapshot().contains(where: { disk.sameSource(as: $0) }) else { return .changed }
+        var fs = statfs()
+        var root = stat()
+        guard statfs(disk.path, &fs) == 0 else { return healthError(errno) }
+        guard identity(fs.f_fsid) == disk.mountID else { return .changed }
+        guard lstat(disk.path, &root) == 0 else { return healthError(errno) }
+        return .responsive
+    }
+
+    private static func healthError(_ code: Int32) -> Health {
+        switch code {
+        case ESTALE, ENOTCONN, ENXIO: .stale
+        case ENOENT: .changed
+        default: .unavailable
         }
     }
 

@@ -1,6 +1,40 @@
 {
   "sourceLanguage": "de",
   "strings": {
+    "Verbindung wiederhergestellt": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbindung wiederhergestellt"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connection Restored"
+          }
+        }
+      }
+    },
+    "Die Freigabe „%@“ wurde automatisch wieder verbunden.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Freigabe „%@“ wurde automatisch wieder verbunden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatically reconnected to “%@”."
+          }
+        }
+      }
+    },
     "Schließe diesen Dialog ab, damit DockOnce das Update installieren kann.": {
       "extractionState": "manual",
       "localizations": {

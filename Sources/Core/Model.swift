@@ -197,17 +197,18 @@ struct Volume: Identifiable, Equatable, Sendable {
     let target: Target
     let user: String?
     var service: String? = nil
+    var mountID: UInt64? = nil
     func resolved(using servers: [String: String]) -> Volume? {
         guard let service else { return self }
         guard let server = servers[service], var dest = try? Target.parse(server),
             dest.port == target.port, dest.share.isEmpty else { return nil }
         dest.share = target.share
-        return Volume(path: path, target: dest, user: user, service: service)
+        return Volume(path: path, target: dest, user: user, service: service, mountID: mountID)
     }
 
     func sameSource(as other: Volume) -> Bool {
         guard service != nil else { return self == other }
-        return service == other.service && path == other.path && user == other.user
+        return mountID == other.mountID && service == other.service && path == other.path && user == other.user
             && target.port == other.target.port && target.share == other.target.share
     }
 

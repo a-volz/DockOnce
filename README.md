@@ -16,7 +16,7 @@ DockOnce verbindet SMB-Freigaben bei der Anmeldung und nach Verbindungsabbrüche
 6. Ein Linksklick auf das Menüleistensymbol öffnet das Hauptfenster. Per Rechtsklick kannst du Ordner öffnen, die Verbindung trennen oder erneut herstellen. **Trennen** pausiert die Automatik für die Freigabe bis zur nächsten Anmeldung oder bis du sie wieder verbindest. Ein Auswurf im Finder kann eine erneute Verbindung auslösen.
 7. Ziehe eine verbundene Freigabe aus der Seitenleiste in den Finder. Bestätige beim ersten Ziehen den Lesezugriff auf die Freigabe und ziehe sie danach erneut. DockOnce merkt sich die Auswahl lokal.
 
-Wenn eine zuvor verbundene Freigabe länger als acht Sekunden als nicht erreichbar erkannt wird, meldet DockOnce den Ausfall einmal ohne Ton. Bei Wiederverbindung verschwindet die Meldung. Zum dauerhaften Anzeigen bis zum Schließen oder zur Wiederverbindung wähle in **Systemeinstellungen → Mitteilungen → DockOnce** die Option **Dauerhaft**. Beim Trennen in DockOnce bleibt die Meldung aus. Ein Auswurf im Finder kann als Verbindungsverlust erkannt werden.
+Wenn eine zuvor verbundene Freigabe länger als acht Sekunden als nicht erreichbar erkannt wird, meldet DockOnce den Ausfall einmal ohne Ton. Bei Wiederverbindung verschwindet die Meldung. Nur nach einem gemeldeten Ausfall und automatischer Wiederverbindung folgt eine einmalige Erfolgsmeldung. Zum dauerhaften Anzeigen bis zum Schließen oder zur Wiederverbindung wähle in **Systemeinstellungen → Mitteilungen → DockOnce** die Option **Dauerhaft**. Beim Trennen in DockOnce bleibt die Meldung aus. Ein Auswurf im Finder kann als Verbindungsverlust erkannt werden.
 
 Unter **Einstellungen** kannst du den Autostart und das Menüleistensymbol ausschalten. Öffne DockOnce erneut über „Programme“ oder Spotlight, um zu den Freigaben und zum Zahnrad zurückzukehren.
 
@@ -25,12 +25,13 @@ Unter **Einstellungen** kannst du den Autostart und das Menüleistensymbol aussc
 - Beim ersten Start versucht DockOnce, sich als Anmeldeobjekt einzurichten. macOS kann dafür eine Bestätigung verlangen. Das Beenden der App lässt bestehende Verbindungen bestehen.
 - Verwende die Automatik nur in vertrauenswürdigen Netzwerken. Ein Bonjour-Name und das Gerätesymbol belegen die Identität des Servers nicht. Pausiere bei Bedarf alle automatischen Verbindungen.
 - Passwörter werden im lokalen macOS-Schlüsselbund gespeichert. Die Konfigurationsdatei im App-Container enthält Server, Freigaben und Kontoreferenzen. Die App hat keine eigene Telemetrie.
+- Auch bei geschlossenem Fenster prüft DockOnce aktive Freigaben ungefähr alle zwei Minuten über Metadaten des eingebundenen Volumes und eine kurze TCP-Verbindung pro Server. Bei unklarem Status verkürzt sich das Intervall auf etwa 20 Sekunden. Ein Timeout allein führt nie zum Auswerfen. Meldet macOS wiederholt eine veraltete oder getrennte Sitzung und ist der Server erreichbar, versucht DockOnce bei aktivierter Wiederverbindung nach mindestens 90 Sekunden ein reguläres Auswerfen. Wenn macOS das ablehnt, bleibt das Volume eingebunden.
 - Bei einem Netzverlust wartet DockOnce auf die Netzrückkehr. Weitere Versuche erfolgen mit wachsenden Abständen bis etwa fünf Minuten. Bei abgewiesenen Anmeldungen stoppt die App weitere automatische Versuche für das Konto. Sie erzwingt kein Auswerfen belegter Laufwerke.
 - **Einstellungen → Updates** bietet eine manuelle Suche und optionale automatische Installation. Die automatische Suche ist im offiziellen Build voreingestellt. Dabei ruft Sparkle den signierten Update-Feed über GitHub ab.
 
 ## Entwicklung
 
-Für den Build werden Xcode mit dem macOS-27-SDK und Swift 6 sowie ein eigenes Signierungsteam benötigt. Passe Team und Bundle-ID für eigene Builds an. Für Version 1.0.10 lade das [SMB-Paket](https://github.com/a-volz/DockOnce/releases/download/v1.0.10/DockOnce-SMB-1.0.10.tar.gz) herunter und entpacke es direkt unter `Vendor/MacSMB` (ohne zusätzlichen Unterordner). Das Buildskript prüft dessen Dateien gegen `Scripts/MacSMB.sha256`. Es lädt Sparkle 2.10.0 bei Bedarf und prüft die SHA-256-Prüfsumme.
+Für den Build werden Xcode mit dem macOS-27-SDK und Swift 6 sowie ein eigenes Signierungsteam benötigt. Passe Team und Bundle-ID für eigene Builds an. Für Version 1.0.11 lade das [SMB-Paket](https://github.com/a-volz/DockOnce/releases/download/v1.0.11/DockOnce-SMB-1.0.11.tar.gz) herunter und entpacke es direkt unter `Vendor/MacSMB` (ohne zusätzlichen Unterordner). Das Buildskript prüft dessen Dateien gegen `Scripts/MacSMB.sha256`. Es lädt Sparkle 2.10.0 bei Bedarf und prüft die SHA-256-Prüfsumme.
 
 ```sh
 swift test

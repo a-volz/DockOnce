@@ -107,7 +107,22 @@ struct EditorID: Identifiable {
     private var attempted = Set<UUID>()
     private var established = Set<UUID>()
     private var uncertain = Set<UUID>()
-    private var probes = [UUID: Task<Void, Never>]()
+    private var healthTimer: Task<Void, Never>?
+    private var healthInterval: Int?
+    private var checkAfterScan = false
+    private var nextFullCheck = SuspendingClock.now
+    private var waitingChecks = [UUID]()
+    private var runningChecks = Set<UUID>()
+    private var checkingServers = Set<String>()
+    private var serverChecks = [String: Task<Bool, Never>]()
+    private var previousDisk = [UUID: Volume]()
+    private var staleSince = [UUID: ContinuousClock.Instant]()
+    private var lastRepair = [UUID: ContinuousClock.Instant]()
+    var readHealth: @Sendable (Volume) -> Volumes.Health = Volumes.health
+    var reachable: @Sendable (Target) async -> Bool = Coordinator.reachableServer
+    var ejectStale: @Sendable (Volume) async throws -> Void = Volumes.unmount
+    var healthTimeout: Duration = .seconds(12)
+    var repairGrace: Duration = .seconds(90)
     private var reserved = Set<String>()
     private var scanning = false
     private var rescan = false
@@ -295,6 +310,8 @@ struct EditorID: Identifiable {
                 guard let self, !self.stopped else { return }
                 guard self.lastPath != path else { return }
                 self.lastPath = path
+                self.serverChecks.removeAll()
+                for id in self.runningChecks where self.active[id] == nil { self.generations[id] = nil }
                 self.pathChange?.cancel()
                 self.online = path.status == .satisfied
                 for s in self.items where self.mounted(s) != nil { self.uncertain.insert(s.id) }
@@ -325,6 +342,9 @@ struct EditorID: Identifiable {
         pendingInstall = nil
         alerts?.stop()
         closeFinderAccess()
+        healthTimer?.cancel()
+        for task in serverChecks.values { task.cancel() }
+        serverChecks.removeAll()
         network.cancel()
         retryTimer?.cancel()
         pathChange?.cancel()
@@ -332,7 +352,6 @@ struct EditorID: Identifiable {
         discovery.endRecheck()
         for s in items {
             cancel(s.id)
-            probes[s.id]?.cancel()
         }
         monitors.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
     }
@@ -432,7 +451,10 @@ struct EditorID: Identifiable {
             try store.write(value)
             let changedShares = value.items != items
             config = value
-            if loaded && changedShares { icons.configure(items) }
+            if loaded && changedShares {
+                icons.configure(items)
+                scheduleHealth()
+            }
             for id in invalid {
                 dragGrants[id] = nil
                 alerts?.forget(id)
@@ -467,19 +489,37 @@ struct EditorID: Identifiable {
             let wake = resumeAfterScan
             resumeAfterScan = false
             scanning = false
-            for s in items { reconcile(s, wake: wake) }
+            let inspect = checkAfterScan || wake
+            checkAfterScan = false
+            let fullCheck = wake || (inspect && (uncertain.isEmpty || SuspendingClock.now >= nextFullCheck))
+            if fullCheck { nextFullCheck = SuspendingClock.now.advanced(by: .seconds(120)) }
+            if inspect { serverChecks.removeAll() }
+            for s in items {
+                reconcile(s, wake: wake)
+                if fullCheck && stage(s) == .online { probe(s) }
+            }
+            scheduleHealth()
             if rescan {
                 rescan = false
                 refresh()
             }
         }
     }
-    func reconcile(_ s: Share, wake: Bool) {
+    func reconcile(_ s: Share, wake: Bool, didMount: Bool = false) {
         let id = s.id
         guard active[id] == nil, stage(s) != .disconnecting, !stopped else { return }
         let monitoring = !config.suspended && !config.paused.contains(id)
         if !monitoring { alerts?.forget(id) }
-        if mounted(s) != nil {
+        if let disk = mounted(s) {
+            if previousDisk[id] != disk {
+                staleSince[id] = nil
+                lastRepair[id] = nil
+                if previousDisk[id] != nil {
+                    alerts?.forget(id)
+                    uncertain.remove(id)
+                }
+                previousDisk[id] = disk
+            }
             if stage(s) == .failed(.busy) { return }
             if deadlines[id] != nil || queue.contains(id) { cancel(id) }
             // Keep an already mounted share eligible for reconnect independently of launch.
@@ -489,16 +529,21 @@ struct EditorID: Identifiable {
             attempted.insert(id)
             if !online || uncertain.contains(id) {
                 state[id] = .uncertain
-                if !online && monitoring { alerts?.unavailable(s) }
+                if !online && monitoring {
+                    uncertain.insert(id)
+                    alerts?.unavailable(s)
+                }
                 if online && !config.suspended && !config.paused.contains(id) { probe(s) }
             } else {
                 state[id] = .online
-                if monitoring { alerts?.available(id) }
+                if monitoring { alerts?.available(id, recovered: didMount && s.reconnect ? s : nil) }
             }
             return
         }
         if monitoring { alerts?.unavailable(s) }
-        probes.removeValue(forKey: id)?.cancel()
+        previousDisk[id] = nil
+        staleSince[id] = nil
+        lastRepair[id] = nil
         uncertain.remove(id)
         if volumes.contains(where: { $0.target.key == s.target.key }) {
             state[id] = .failed(.conflict)
@@ -533,39 +578,154 @@ struct EditorID: Identifiable {
             state[id] = .idle
         }
     }
-    // A one-shot TCP check after a network interruption, never a repeating NAS ping.
-    private func probe(_ s: Share) {
-        guard probes[s.id] == nil, let port = NWEndpoint.Port(rawValue: UInt16(s.target.port)) else { return }
-        let connection = NWConnection(host: .init(s.target.host), port: port, using: .tcp)
-        let token = UUID()
-        generations[s.id] = token
-        connection.stateUpdateHandler = { [weak self] state in
-            if case .ready = state {
-                Task { @MainActor in
-                    guard let self, self.generations[s.id] == token, self.online, self.mounted(s) != nil else {
-                        return
-                    }
-                    self.uncertain.remove(s.id)
-                    self.state[s.id] = .online
-                    if !self.config.suspended && !self.config.paused.contains(s.id) {
-                        self.alerts?.available(s.id)
-                    }
-                    self.probes.removeValue(forKey: s.id)?.cancel()
-                }
-            }
+    private func monitored(_ s: Share) -> Bool {
+        !stopped && online && !config.suspended && !config.paused.contains(s.id)
+            && mounted(s) != nil && active[s.id] == nil && stage(s) != .disconnecting
+    }
+
+    // One coalescing timer for the entire app, suspended during system sleep.
+    private func scheduleHealth() {
+        let watched = items.filter { monitored($0) }
+        let seconds: Int? = watched.isEmpty ? nil : (watched.contains { uncertain.contains($0.id) } ? 20 : 120)
+        if seconds == nil {
+            nextFullCheck = .now
+            serverChecks.removeAll()
         }
-        connection.start(queue: .global(qos: .utility))
-        probes[s.id] = Task {
-            try? await Task.sleep(for: .seconds(5))
-            connection.cancel()
-            guard !Task.isCancelled, generations[s.id] == token else { return }
-            probes[s.id] = nil
-            if !config.suspended && !config.paused.contains(s.id) && uncertain.contains(s.id) {
-                alerts?.unavailable(s)
+        guard seconds != healthInterval else { return }
+        healthTimer?.cancel()
+        healthInterval = seconds
+        guard let seconds else { return }
+        healthTimer = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .seconds(seconds), tolerance: .seconds(seconds / 10), clock: .suspending)
+            } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            healthInterval = nil
+            checkAfterScan = true
+            refresh()
+        }
+    }
+
+    // A timed-out system call still owns its slot until it really exits.
+    // Never queue a second blocking call for the same mount.
+    private func probe(_ s: Share) {
+        guard monitored(s), !runningChecks.contains(s.id), !waitingChecks.contains(s.id) else { return }
+        waitingChecks.append(s.id)
+        drainChecks()
+    }
+
+    private func drainChecks() {
+        while runningChecks.count < 2, !waitingChecks.isEmpty {
+            guard let index = waitingChecks.firstIndex(where: { id in
+                guard let share = lookup(id) else { return true }
+                return !checkingServers.contains(share.target.server)
+            }) else { return }
+            let id = waitingChecks.remove(at: index)
+            guard let s = lookup(id), monitored(s), let disk = mounted(s) else { continue }
+            let token = UUID()
+            runningChecks.insert(id)
+            checkingServers.insert(s.target.server)
+            generations[id] = token
+            let timeout = Task { [weak self, healthTimeout] in
+                do { try await Task.sleep(for: healthTimeout, clock: .suspending) } catch { return }
+                guard let self, generations[id] == token, monitored(s), mounted(s) == disk else { return }
+                generations[id] = nil
+                staleSince[id] = nil
+                markUncertain(s)
+            }
+            Task { [weak self, readHealth] in
+                let result = await withCheckedContinuation { continuation in
+                    DispatchQueue.global(qos: .utility).async {
+                        continuation.resume(returning: readHealth(disk))
+                    }
+                }
+                timeout.cancel()
+                guard let self else { return }
+                defer {
+                    runningChecks.remove(id)
+                    checkingServers.remove(s.target.server)
+                    drainChecks()
+                    scheduleHealth()
+                }
+                guard generations[id] == token, monitored(s), mounted(s) == disk else { return }
+                if result == .changed {
+                    staleSince[id] = nil
+                    markUncertain(s)
+                    return
+                }
+                // During recovery, require both a reachable server and a successful
+                // mount check. A TCP handshake alone cannot validate a session.
+                let server = s.target.server
+                // One short, credential-free reachability check per server per cycle.
+                let check = serverChecks[server] ?? Task { [reachable] in await reachable(s.target) }
+                serverChecks[server] = check
+                let serverUp = await check.value
+                guard generations[id] == token, let current = lookup(id), monitored(current),
+                    mounted(current) == disk, snapshot().contains(where: { disk.sameSource(as: $0) })
+                else { return }
+                guard result == .responsive, serverUp else {
+                    markUncertain(current)
+                    if result == .stale && serverUp {
+                        await repairIfSafe(current, disk)
+                    } else { staleSince[id] = nil }
+                    return
+                }
+                guard uncertain.contains(id) else { return }
+                staleSince[id] = nil
+                uncertain.remove(id)
+                state[id] = .online
+                alerts?.available(id, recovered: current.reconnect && config.wants(current) ? current : nil)
             }
         }
     }
+
+    private func markUncertain(_ s: Share) {
+        uncertain.insert(s.id)
+        state[s.id] = .uncertain
+        alerts?.unavailable(s)
+        scheduleHealth()
+    }
+
+    private func repairIfSafe(_ s: Share, _ disk: Volume) async {
+        let id = s.id
+        guard s.reconnect, config.wants(s), !readOnly, !isSaving, disk.mountID != nil else { return }
+        let now = ContinuousClock.now
+        guard let first = staleSince[id] else { staleSince[id] = now; return }
+        guard first.duration(to: now) >= repairGrace,
+            lastRepair[id].map({ $0.duration(to: now) >= .seconds(300) }) ?? true else { return }
+        lastRepair[id] = now
+        // Normal, no-UI eject only. If macOS refuses (e.g. open files),
+        // leave the original mount in place. Only remount after a fresh scan.
+        state[id] = .disconnecting
+        do { try await ejectStale(disk) } catch { staleSince[id] = nil }
+        guard !stopped, lookup(id) != nil, state[id] == .disconnecting else { return }
+        state[id] = .uncertain
+        refresh()
+    }
+
+    nonisolated static func reachableServer(_ target: Target) async -> Bool {
+        guard let port = NWEndpoint.Port(rawValue: UInt16(target.port)) else { return false }
+        let connection = NWConnection(host: .init(target.host), port: port, using: .tcp)
+        let (results, stream) = AsyncStream<Bool>.makeStream()
+        connection.stateUpdateHandler = { state in
+            switch state {
+            case .ready: stream.yield(true)
+            case .failed, .cancelled: stream.finish()
+            default: break
+            }
+        }
+        let timeout = Task {
+            try? await Task.sleep(for: .seconds(5))
+            stream.finish()
+        }
+        defer { timeout.cancel(); connection.cancel(); stream.finish() }
+        connection.start(queue: .global(qos: .utility))
+        for await success in results { return success }
+        return false
+    }
+
     func check(_ s: Share) {
+        serverChecks[s.target.server] = nil
         uncertain.insert(s.id)
         probe(s)
         refresh()
@@ -581,6 +741,7 @@ struct EditorID: Identifiable {
             change.manual.insert(id)
         }
         guard apply(change) else { return }
+        if !item.reconnect { staleSince[id] = nil }
         // Never interrupt a mount or unmount, or clear a user's pause.
         guard active[id] == nil, mounted(item) == nil, stage(item) != .disconnecting else { return }
         if !config.wants(item) || (!item.reconnect && attempted.contains(id)) {
@@ -604,6 +765,7 @@ struct EditorID: Identifiable {
         change.paused.remove(s.id)
         change.manual.insert(s.id)
         guard apply(change) else { return }
+        alerts?.forget(s.id)
         cancel(s.id)
         counts[s.id] = 0
         attempted.remove(s.id)
@@ -622,7 +784,13 @@ struct EditorID: Identifiable {
         var change = config
         change.suspended = flag
         guard apply(change) else { return }
-        if flag { for s in items { alerts?.forget(s.id) } }
+        if flag {
+            for s in items {
+                alerts?.forget(s.id)
+                staleSince[s.id] = nil
+                if runningChecks.contains(s.id), active[s.id] == nil { generations[s.id] = nil }
+            }
+        }
         for s in items where mounted(s) == nil {
             cancel(s.id)
             state[s.id] = .idle
@@ -654,7 +822,10 @@ struct EditorID: Identifiable {
         generations[id] = nil
         queue.removeAll { $0 == id }
         clearRetry(id)
-        probes.removeValue(forKey: id)?.cancel()
+        waitingChecks.removeAll { $0 == id }
+        staleSince[id] = nil
+        previousDisk[id] = nil
+        lastRepair[id] = nil
         active.removeValue(forKey: id)?.cancel()
     }
     func reserve(_ server: String) throws {
@@ -688,6 +859,7 @@ struct EditorID: Identifiable {
             state[id] = .connecting
             attempted.insert(id)
             active[id] = Task {
+                var didMount = false
                 var failure: Issue?
                 do {
                     var secret: Secret?
@@ -699,6 +871,7 @@ struct EditorID: Identifiable {
                     let before = await scan()
                     if !before.contains(where: { $0.target.key == s.target.key }) {
                         _ = try await mountVolume(s.target, secret)
+                        didMount = true
                     }
                 } catch { failure = (error as? Issue) ?? .cancelled }
                 let actual = await scan()
@@ -715,7 +888,8 @@ struct EditorID: Identifiable {
                 }
                 if mounted(current) != nil {
                     state[id] = .online
-                    reconcile(current, wake: false)
+                    reconcile(current, wake: false, didMount: didMount)
+                    scheduleHealth()
                 } else {
                     failed(current, failure ?? .conflict)
                 }
@@ -869,6 +1043,7 @@ struct EditorID: Identifiable {
         }
         if let first = changes.first { selection = first.id }
         for id in affected {
+            alerts?.forget(id)
             cancel(id)
             attempted.remove(id)
             counts[id] = 0

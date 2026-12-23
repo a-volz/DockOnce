@@ -8,17 +8,22 @@ import UserNotifications
     private var reported = Set<UUID>()
     private let delay: Duration
     private let send: (Share) -> Void
+    private let restored: (Share) -> Void
     private let clear: (UUID) -> Void
 
-    init(delay: Duration = .seconds(8), send: @escaping (Share) -> Void, clear: @escaping (UUID) -> Void) {
+    init(delay: Duration = .seconds(8), send: @escaping (Share) -> Void, clear: @escaping (UUID) -> Void,
+        restored: @escaping (Share) -> Void = { _ in }) {
+        self.restored = restored
         self.delay = delay
         self.send = send
         self.clear = clear
     }
 
-    func available(_ id: UUID) {
+    func available(_ id: UUID, recovered share: Share? = nil) {
         guard connected.insert(id).inserted else { return }
+        let notify = reported.contains(id)
         cancel(id)
+        if notify, let share { restored(share) }
     }
 
     func unavailable(_ share: Share) {
@@ -47,6 +52,7 @@ import UserNotifications
         for task in pending.values { task.cancel() }
         pending.removeAll()
         connected.removeAll()
+        reported.removeAll()
     }
 }
 
@@ -65,6 +71,12 @@ import UserNotifications
         }, clear: { [weak self] id in
             self?.center.removePendingNotificationRequests(withIdentifiers: [id.uuidString])
             self?.center.removeDeliveredNotifications(withIdentifiers: [id.uuidString])
+        }, restored: { [weak self] share in
+            let content = UNMutableNotificationContent()
+            content.title = String(localized: "Verbindung wiederhergestellt")
+            content.body = String(localized: "Die Freigabe „\(share.label)“ wurde automatisch wieder verbunden.")
+            let request = UNNotificationRequest(identifier: share.id.uuidString, content: content, trigger: nil)
+            self?.center.add(request, withCompletionHandler: nil)
         })
     }
 
