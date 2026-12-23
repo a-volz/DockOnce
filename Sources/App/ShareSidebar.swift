@@ -1,15 +1,15 @@
 import SwiftUI
 
-// NSTableView keeps the native highlight, keyboard selection and accessibility
-// selection in sync even when the user clicks below the last row.
 struct ShareSidebar: NSViewRepresentable {
     struct Row: Equatable {
         let id: UUID
         let name: String
-        let host: String
+        let server: String
+        let deviceName: String
         let symbol: String
         let connected: Bool
         var deviceModel: String? = nil
+        var statusLabel: String = ""
     }
 
     let rows: [Row]
@@ -24,123 +24,280 @@ struct ShareSidebar: NSViewRepresentable {
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.drawsBackground = false
-        let table = NSTableView()
-        table.headerView = nil
-        table.style = .sourceList
-        table.backgroundColor = .clear
-        table.rowHeight = 45
-        table.allowsEmptySelection = false
-        table.allowsMultipleSelection = false
-        table.setDraggingSourceOperationMask([.copy, .link, .generic], forLocal: false)
-        table.setDraggingSourceOperationMask([], forLocal: true)
-        table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
+        let tree = DeviceOutline()
+        tree.headerView = nil
+        tree.style = .inset
+        tree.backgroundColor = .clear
+        tree.indentationPerLevel = 16
+        tree.allowsEmptySelection = true
+        tree.allowsMultipleSelection = false
+        tree.setDraggingSourceOperationMask([.copy, .link, .generic], forLocal: false)
+        tree.setDraggingSourceOperationMask([], forLocal: true)
+        tree.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("Share"))
         column.resizingMask = .autoresizingMask
-        table.addTableColumn(column)
-        table.dataSource = context.coordinator
-        table.delegate = context.coordinator
-        scroll.documentView = table
+        tree.addTableColumn(column)
+        tree.outlineTableColumn = column
+        tree.dataSource = context.coordinator
+        tree.delegate = context.coordinator
+        scroll.documentView = tree
         return scroll
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
-        guard let table = scroll.documentView as? NSTableView else { return }
+        guard let tree = scroll.documentView as? NSOutlineView else { return }
         let source = context.coordinator
         source.dragURL = dragURL
         source.select = nil
-        defer { source.select = select }
-        if source.rows != rows {
-            source.rows = rows
-            table.reloadData()
+        source.update(tree, rows: rows, selection: selection)
+        source.select = select
+    }
+
+    private final class DeviceOutline: NSOutlineView {
+        override func mouseDown(with event: NSEvent) {
+            let point = convert(event.locationInWindow, from: nil)
+            let index = row(at: point)
+            guard index >= 0, let group = item(atRow: index) as? Group else {
+                super.mouseDown(with: event)
+                return
+            }
+            window?.makeFirstResponder(self)
+            toggle(group)
         }
-        if let index = rows.firstIndex(where: { $0.id == selection }), table.selectedRow != index {
-            table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
-            table.scrollRowToVisible(index)
+
+        func toggle(_ group: Group) {
+            let expanding = !isItemExpanded(group)
+            let animated = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            let outline = animated ? animator() : self
+            if expanding {
+                outline.expandItem(group)
+            } else {
+                outline.collapseItem(group)
+            }
+            guard animated, isItemExpanded(group) == expanding,
+                let row = rowView(atRow: row(forItem: group), makeIfNecessary: false),
+                let arrow = row.subviews.first(where: { $0.identifier == NSOutlineView.disclosureButtonIdentifier }),
+                let layer = arrow.layer else { return }
+            // AppKit animates the rows, but swaps the disclosure symbol immediately.
+            // Rotate the newly displayed symbol from the previous angle around its center.
+            let direction: CGFloat = userInterfaceLayoutDirection == .rightToLeft ? -1 : 1
+            let angle = (expanding ? -CGFloat.pi / 2 : CGFloat.pi / 2) * direction
+            let x = layer.bounds.width * (0.5 - layer.anchorPoint.x)
+            let y = layer.bounds.height * (0.5 - layer.anchorPoint.y)
+            // AppKit owns the off-center anchor. Interpolating only the endpoints
+            // moves the pivot along a chord, so recalculate the offset throughout.
+            let turn = CAKeyframeAnimation(keyPath: "transform")
+            let steps = 32
+            turn.values = (0...steps).map { step in
+                let rotation = angle * CGFloat(steps - step) / CGFloat(steps)
+                let transform = CGAffineTransform(translationX: x, y: y)
+                    .rotated(by: rotation)
+                    .translatedBy(x: -x, y: -y)
+                return NSValue(caTransform3D: CATransform3DMakeAffineTransform(transform))
+            }
+            turn.duration = 0.18
+            turn.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            layer.add(turn, forKey: "disclosureTurn")
         }
     }
 
-    @MainActor final class DataSource: NSObject, NSTableViewDataSource, NSTableViewDelegate {
-        var rows: [Row] = []
+    final class Group: NSObject {
+        let server: String
+        var children = [Leaf]()
+        init(_ server: String) { self.server = server }
+    }
+    final class Leaf: NSObject {
+        var row: Row
+        init(_ row: Row) { self.row = row }
+    }
+
+    @MainActor final class DataSource: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
+        private var rows = [Row]()
+        private(set) var groups = [Group]()
+        private var selection: UUID?
+        private var updating = false
+        private var collapsing = false
         var dragURL: ((UUID) -> URL?)?
         var select: ((UUID) -> Void)?
 
-        func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
+        func update(_ tree: NSOutlineView, rows: [Row], selection: UUID?) {
+            updating = true
+            defer { updating = false }
+            let changed = self.selection != selection
+            self.selection = selection
+            if self.rows != rows {
+                self.rows = rows
+                let collapsed = Set(groups.filter { !tree.isItemExpanded($0) }.map(\.server))
+                var byServer = [String: Group]()
+                groups = []
+                for row in rows {
+                    let group = byServer[row.server] ?? Group(row.server)
+                    if group.children.isEmpty {
+                        byServer[row.server] = group
+                        groups.append(group)
+                    }
+                    group.children.append(Leaf(row))
+                }
+                tree.reloadData()
+                for group in groups where !collapsed.contains(group.server) { tree.expandItem(group) }
+            }
+            showSelection(tree, reveal: changed)
+        }
 
-        func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> (any NSPasteboardWriting)? {
-            guard rows.indices.contains(row), rows[row].connected,
-                let url = dragURL?(rows[row].id), url.isFileURL
-            else { return nil }
+        private func showSelection(_ tree: NSOutlineView, reveal: Bool) {
+            for group in groups {
+                guard let item = group.children.first(where: { $0.row.id == selection }) else { continue }
+                if reveal && !tree.isItemExpanded(group) { tree.expandItem(group) }
+                let index = tree.row(forItem: item)
+                if index >= 0 && tree.selectedRow != index {
+                    tree.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+                    if reveal { tree.scrollRowToVisible(index) }
+                } else if index < 0 && tree.selectedRow >= 0 {
+                    tree.deselectAll(nil)
+                }
+                return
+            }
+        }
+
+        func outlineView(_ tree: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
+            if item == nil { return groups.count }
+            return (item as? Group)?.children.count ?? 0
+        }
+
+        func outlineView(_ tree: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
+            if let group = item as? Group { return group.children[index] }
+            return groups[index]
+        }
+
+        func outlineView(_ tree: NSOutlineView, isItemExpandable item: Any) -> Bool { item is Group }
+        func outlineView(_ tree: NSOutlineView, shouldSelectItem item: Any) -> Bool { item is Leaf }
+
+        func outlineViewItemWillCollapse(_ notification: Notification) {
+            collapsing = true
+        }
+
+        func outlineViewItemDidCollapse(_ notification: Notification) {
+            collapsing = false
+            guard !updating, let tree = notification.object as? NSOutlineView else { return }
+            showSelection(tree, reveal: false)
+        }
+
+        func outlineViewItemDidExpand(_ notification: Notification) {
+            guard !updating, let tree = notification.object as? NSOutlineView else { return }
+            showSelection(tree, reveal: false)
+        }
+
+        func outlineViewSelectionDidChange(_ notification: Notification) {
+            guard !updating, !collapsing, let tree = notification.object as? NSOutlineView else { return }
+            guard tree.selectedRow >= 0, let leaf = tree.item(atRow: tree.selectedRow) as? Leaf else {
+                showSelection(tree, reveal: false)
+                return
+            }
+            selection = leaf.row.id
+            select?(leaf.row.id)
+        }
+
+        func outlineView(_ tree: NSOutlineView, pasteboardWriterForItem item: Any) -> (any NSPasteboardWriting)? {
+            guard let leaf = item as? Leaf, leaf.row.connected,
+                let url = dragURL?(leaf.row.id), url.isFileURL else { return nil }
             return url as NSURL
         }
 
-        func tableViewSelectionDidChange(_ notification: Notification) {
-            guard let table = notification.object as? NSTableView,
-                rows.indices.contains(table.selectedRow)
-            else { return }
-            select?(rows[table.selectedRow].id)
+        func outlineView(_ tree: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat {
+            guard let leaf = item as? Leaf else { return 38 }
+            let length = (leaf.row.name as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width
+            return length > tree.bounds.width - 112 ? 44 : 30
         }
 
-        func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
-            guard let column, rows.indices.contains(row) else { return nil }
-            let cell =
-                tableView.makeView(withIdentifier: column.identifier, owner: nil) as? Cell
-                ?? Cell(frame: .zero)
-            cell.identifier = column.identifier
-            let item = rows[row]
-            cell.toolTip = item.connected ? String(localized: "In die Finder-Favoriten ziehen") : nil
-            cell.name.stringValue = item.name
-            cell.host.stringValue = item.host
-            cell.device.image = item.deviceModel.flatMap { Device.icon(for: $0) }
-            cell.device.isHidden = cell.device.image == nil
-            cell.icon.image = NSImage(systemSymbolName: item.symbol, accessibilityDescription: nil)
-            cell.icon.contentTintColor = item.connected ? .systemGreen : .secondaryLabelColor
+        func outlineViewColumnDidResize(_ notification: Notification) {
+            guard let tree = notification.object as? NSOutlineView, tree.numberOfRows > 0 else { return }
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0
+                tree.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: 0..<tree.numberOfRows))
+            }
+        }
+
+        func outlineView(_ tree: NSOutlineView, viewFor column: NSTableColumn?, item: Any) -> NSView? {
+            guard column != nil else { return nil }
+            let group = item as? Group
+            guard let row = (item as? Leaf)?.row ?? group?.children.first?.row else { return nil }
+            let id = NSUserInterfaceItemIdentifier(group == nil ? "folder" : "device")
+            let cell = tree.makeView(withIdentifier: id, owner: nil) as? Cell ?? Cell(header: group != nil)
+            cell.identifier = id
+            if let group {
+                cell.name.stringValue = row.deviceName
+                cell.picture.image = row.deviceModel.flatMap { Device.icon(for: $0) }
+                    ?? NSImage(systemSymbolName: "server.rack", accessibilityDescription: nil)
+                cell.count.stringValue = String(group.children.count)
+                cell.toolTip = group.server
+            } else {
+                cell.name.stringValue = row.name
+                cell.name.setAccessibilityLabel(row.name + ", " + row.statusLabel)
+                cell.picture.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
+                cell.status.image = NSImage(systemSymbolName: row.symbol, accessibilityDescription: nil)
+                cell.status.contentTintColor = row.connected ? .systemGreen : .secondaryLabelColor
+                cell.toolTip = row.connected ? String(localized: "In die Finder-Favoriten ziehen") : row.name
+            }
             return cell
         }
     }
 
     private final class Cell: NSTableCellView {
-        let name = NSTextField(labelWithString: "")
-        let host = NSTextField(labelWithString: "")
-        let icon = NSImageView()
-        let device = NSImageView()
+        let name = NSTextField(wrappingLabelWithString: "")
+        let picture = NSImageView()
+        let status = NSImageView()
+        let count = NSTextField(labelWithString: "")
 
-        override init(frame: NSRect) {
-            super.init(frame: frame)
-            name.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
-            host.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-            host.textColor = .secondaryLabelColor
-            for field in [name, host] {
-                field.lineBreakMode = .byTruncatingTail
-                field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        init(header: Bool) {
+            super.init(frame: .zero)
+            name.font = .systemFont(ofSize: 13, weight: header ? .semibold : .regular)
+            name.maximumNumberOfLines = 2
+            picture.setAccessibilityElement(false)
+            status.setAccessibilityElement(false)
+            name.cell?.truncatesLastVisibleLine = true
+            name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            picture.imageScaling = .scaleProportionallyDown
+            let side: CGFloat = header ? 30 : 17
+            let trailing: NSView
+            if header {
+                let badge = NSView()
+                badge.wantsLayer = true
+                badge.layer?.cornerRadius = 9
+                badge.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.13).cgColor
+                count.setContentCompressionResistancePriority(.required, for: .horizontal)
+                count.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+                count.alignment = .center
+                count.textColor = .secondaryLabelColor
+                count.translatesAutoresizingMaskIntoConstraints = false
+                badge.addSubview(count)
+                NSLayoutConstraint.activate([
+                    badge.widthAnchor.constraint(greaterThanOrEqualToConstant: 23),
+                    badge.heightAnchor.constraint(equalToConstant: 18),
+                    count.trailingAnchor.constraint(equalTo: badge.trailingAnchor, constant: -5),
+                    count.centerYAnchor.constraint(equalTo: badge.centerYAnchor),
+                    count.leadingAnchor.constraint(equalTo: badge.leadingAnchor, constant: 5)
+                ])
+                trailing = badge
+            } else {
+                picture.contentTintColor = .controlAccentColor
+                status.widthAnchor.constraint(equalToConstant: 23).isActive = true
+                trailing = status
             }
-            let labels = NSStackView(views: [name, host])
-            labels.orientation = .vertical
-            labels.alignment = .leading
-            labels.spacing = 2
-            device.imageScaling = .scaleProportionallyDown
-            let content = NSStackView(views: [device, labels])
-            content.addView(icon, in: .trailing)
-            content.spacing = 6
-            content.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(content)
+            for view in [picture, name, trailing] {
+                view.translatesAutoresizingMaskIntoConstraints = false
+                addSubview(view)
+                view.centerYAnchor.constraint(equalTo: centerYAnchor).isActive = true
+            }
             NSLayoutConstraint.activate([
-                device.widthAnchor.constraint(equalToConstant: 28),
-                device.heightAnchor.constraint(equalToConstant: 28),
-                icon.widthAnchor.constraint(equalToConstant: 16),
-                content.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
-                content.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-                content.centerYAnchor.constraint(equalTo: centerYAnchor),
+                picture.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
+                picture.widthAnchor.constraint(equalToConstant: side),
+                picture.heightAnchor.constraint(equalToConstant: side),
+                name.leadingAnchor.constraint(equalTo: picture.trailingAnchor, constant: 7),
+                name.trailingAnchor.constraint(equalTo: trailing.leadingAnchor, constant: -6),
+                trailing.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6)
             ])
         }
 
         required init?(coder: NSCoder) { nil }
-
-        override var backgroundStyle: NSView.BackgroundStyle {
-            didSet {
-                name.textColor = backgroundStyle == .emphasized ? .alternateSelectedControlTextColor : .labelColor
-                host.textColor =
-                    backgroundStyle == .emphasized ? .alternateSelectedControlTextColor : .secondaryLabelColor
-            }
-        }
     }
 }

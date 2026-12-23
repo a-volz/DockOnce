@@ -34,10 +34,12 @@ struct Device: Identifiable {
     }
 }
 
-/// Only persist a model code for configured share IDs, never the discovery list.
+/// Keep display metadata only for saved shares. It never determines the connection address.
 @MainActor @Observable final class DeviceIcons {
     private let defaults: UserDefaults
     private let key = "shareDeviceModels"
+    private let nameKey = "shareDeviceNames"
+    private var names = [String: String]()
     private var codes = [String: String]()
     private var configured = [UUID: String]()
 
@@ -45,6 +47,10 @@ struct Device: Identifiable {
 
     func configure(_ shares: [Share]) {
         let saved = defaults.dictionary(forKey: key) as? [String: String] ?? [:]
+        let titles = defaults.dictionary(forKey: nameKey) as? [String: String] ?? [:]
+        for share in shares where configured[share.id] == nil && names[share.target.server] == nil {
+            names[share.target.server] = titles[share.id.uuidString]
+        }
         for share in shares where configured[share.id] == nil && codes[share.target.server] == nil {
             if let code = saved[share.id.uuidString], Device.icon(for: code) != nil {
                 codes[share.target.server] = code
@@ -52,11 +58,16 @@ struct Device: Identifiable {
         }
         let previous = Set(configured.values)
         configured = Dictionary(uniqueKeysWithValues: shares.map { ($0.id, $0.target.server) })
-        for server in previous.subtracting(configured.values) { codes[server] = nil }
+        for server in previous.subtracting(configured.values) { codes[server] = nil; names[server] = nil }
         persist()
     }
 
     private func persist() {
+        var titles = [String: String]()
+        for (id, server) in configured { titles[id.uuidString] = names[server] }
+        if titles != (defaults.dictionary(forKey: nameKey) as? [String: String] ?? [:]) {
+            defaults.set(titles, forKey: nameKey)
+        }
         var saved = [String: String]()
         for (id, server) in configured { saved[id.uuidString] = codes[server] }
         if saved != (defaults.dictionary(forKey: key) as? [String: String] ?? [:]) {
@@ -65,12 +76,14 @@ struct Device: Identifiable {
     }
 
     func remember(_ device: Device) {
-        guard let server = device.server, let code = device.model, codes[server] != code,
-            code.utf8.count < 64, device.icon != nil else { return }
-        codes[server] = code
+        guard let server = device.server else { return }
+        let title = device.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !title.isEmpty && !title.contains(where: { $0.isNewline }) { names[server] = title }
+        if let code = device.model, code.utf8.count < 64, device.icon != nil { codes[server] = code }
         if configured.values.contains(server) { persist() }
     }
 
+    func name(for server: String) -> String? { names[server] }
     func code(for server: String) -> String? { codes[server] }
     func image(for server: String) -> NSImage? {
         guard let code = codes[server] else { return nil }
@@ -78,7 +91,7 @@ struct Device: Identifiable {
     }
 
     func lookup(_ servers: Set<String>) async {
-        let missing = servers.filter { codes[$0] == nil && URL(string: $0)?.host?.hasSuffix(".local") == true }
+        let missing = servers.filter { (codes[$0] == nil || names[$0] == nil) && URL(string: $0)?.host?.hasSuffix(".local") == true }
         guard !missing.isEmpty, !Task.isCancelled else { return }
         let browser = Discovery()
         browser.onDevice = { [weak self] device in

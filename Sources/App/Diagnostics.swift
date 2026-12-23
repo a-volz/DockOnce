@@ -48,7 +48,8 @@
             icons.configure([share])
             let reopened = DeviceIcons(defaults: defaults)
             reopened.configure([share])
-            guard reopened.code(for: share.target.server) == device.model else { throw Issue.configuration }
+            guard reopened.code(for: share.target.server) == device.model,
+                reopened.name(for: share.target.server) == device.name else { throw Issue.configuration }
             reopened.configure([])
             let removed = DeviceIcons(defaults: defaults)
             removed.configure([share])
@@ -224,24 +225,50 @@
             sidebar.state[source.id] = .online
             guard sidebar.dragURL(source.id) == disk.url, disk.url.isFileURL else { throw Issue.configuration }
             let dragSource = ShareSidebar.DataSource()
-            dragSource.rows = [.init(id: source.id, name: source.label, host: source.target.host,
-                                     symbol: "checkmark.circle.fill", connected: true)]
+            let table = NSOutlineView()
+            table.addTableColumn(NSTableColumn(identifier: .init("Share")))
+            table.dataSource = dragSource
+            table.delegate = dragSource
+            let rows = ([source] + additional + [replacement]).map { s in
+                ShareSidebar.Row(id: s.id, name: s.label, server: s.id == replacement.id ? "smb://other.test" : s.target.server,
+                    deviceName: "Studio", symbol: "checkmark.circle.fill", connected: true)
+            }
+            dragSource.update(table, rows: rows, selection: source.id)
             dragSource.dragURL = sidebar.authorizedDragURL
-            let table = NSTableView()
-            guard dragSource.tableView(table, pasteboardWriterForRow: 0) == nil else { throw Issue.configuration }
+            let group = dragSource.groups[0]
+            guard dragSource.groups.count == 2, group.children.count == 3, table.numberOfRows == 6,
+                dragSource.outlineView(table, pasteboardWriterForItem: group) == nil,
+                dragSource.outlineView(table, pasteboardWriterForItem: group.children[0]) == nil
+            else { throw Issue.configuration }
+            table.collapseItem(group)
+            guard table.numberOfRows == 3, table.selectedRow == -1 else { throw Issue.configuration }
+            var changedRows = rows
+            changedRows[1].deviceModel = "Mac14,3"
+            dragSource.update(table, rows: changedRows, selection: source.id)
+            guard table.numberOfRows == 3, table.selectedRow == -1 else { throw Issue.configuration }
+            table.expandItem(dragSource.groups[0])
+            guard table.selectedRow == 1 else { throw Issue.configuration }
+            print("PASS device tree, independent servers, collapse and selection restore")
             let savedGrant = try folder.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
                 includingResourceValuesForKeys: nil, relativeTo: nil)
             sidebar.saveBookmark(savedGrant, for: source.id)
             await sidebar.restoreAccess()
-            let board = NSPasteboard.withUniqueName()
-            defer { board.releaseGlobally() }
-            guard let writer = dragSource.tableView(table, pasteboardWriterForRow: 0),
-                board.writeObjects([writer]),
-                let raw = board.string(forType: .fileURL), let received = URL(string: raw),
-                received.isFileURL, received.hasDirectoryPath, received.path == disk.path,
-                received.user == nil, received.password == nil
-            else { throw Issue.configuration }
-            print("PASS local pasteboard: mounted directory URL including spaces and #")
+            // Simulate fresh pasteboards for repeated drags without closing the window.
+            func checkRepeatedExports(_ owner: Coordinator) throws {
+                dragSource.dragURL = owner.authorizedDragURL
+                for _ in 0..<4 {
+                    let board = NSPasteboard.withUniqueName()
+                    defer { board.releaseGlobally() }
+                    guard let writer = dragSource.outlineView(table, pasteboardWriterForItem: dragSource.groups[0].children[0]),
+                        board.writeObjects([writer]),
+                        let raw = board.string(forType: .fileURL), let received = URL(string: raw),
+                        received.isFileURL, received.hasDirectoryPath, received.path == disk.path,
+                        received.user == nil, received.password == nil, owner.hasAccess(source.id)
+                    else { throw Issue.configuration }
+                }
+            }
+            try checkRepeatedExports(sidebar)
+            print("PASS repeated local pasteboard exports including spaces and #")
             sidebar.closeFinderAccess()
             let restoredStore = Store(temp.appending(path: "sidebar.json"))
             let restored = Coordinator(store: restoredStore, snapshot: { [disk] })
@@ -251,6 +278,18 @@
             await restored.restoreAccess()
             guard restored.hasAccess(source.id),
                 restored.authorizedDragURL(source.id)?.path == disk.path else { throw Issue.configuration }
+            try checkRepeatedExports(restored)
+            guard let rawDisk = Volumes.parse("//Studio%20Mac._smb._tcp.local/Photos", path: folder.path),
+                let resolved = rawDisk.resolved(using: ["Studio Mac": source.target.server]),
+                resolved.target.key == source.target.key else { throw Issue.configuration }
+            let bonjour = Coordinator(store: restoredStore, snapshot: { [rawDisk] })
+            bonjour.config = restored.config
+            bonjour.volumes = [resolved]
+            bonjour.state[source.id] = .online
+            await bonjour.restoreAccess()
+            try checkRepeatedExports(bonjour)
+            bonjour.stop()
+            print("PASS repeated Finder exports after restore and Bonjour normalization")
             restored.closeFinderAccess()
             guard !restored.hasAccess(source.id) else { throw Issue.configuration }
             restored.remove(source, delete: false)

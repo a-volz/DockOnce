@@ -189,15 +189,10 @@ extension Lifecycle {
             model.closeFinderAccess()
             panel = nil
         }
-        if win === settingsPanel {
-            model.discovery.endRecheck()
-            settingsPanel = nil
-        }
     }
 
     private var notifications: NotificationService?
     private var statusItem: NSStatusItem?
-    private var settingsPanel: NSWindow?
     private let settingsID = NSToolbarItem.Identifier("DockOnce.settings")
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         model.items.isEmpty ? [.flexibleSpace, settingsID] : [.sidebarTrackingSeparator, .flexibleSpace, settingsID]
@@ -220,23 +215,9 @@ extension Lifecycle {
         return item
     }
     @objc private func openPreferences() {
-        installWindowCommands()
-        if settingsPanel == nil {
-            let win = NSWindow(
-                contentViewController: NSHostingController(
-                    rootView: AppSettings(
-                        model: model, visibilityChanged: { [weak self] in self?.setSymbolVisible($0) })))
-            win.styleMask = [.titled, .closable]
-            win.isReleasedWhenClosed = false
-            win.delegate = self
-            win.title = String(localized: "Einstellungen")
-            win.center()
-            settingsPanel = win
-        }
-        model.login = SMAppService.mainApp.status
-        NSApp.activate()
-        model.discovery.recheckIfDenied()
-        settingsPanel?.makeKeyAndOrderFront(nil)
+        show()
+        guard panel?.attachedSheet == nil, model.editor == nil else { return }
+        model.showingSettings = true
     }
     private var panel: NSWindow?
     let model = Coordinator.shared
@@ -282,12 +263,12 @@ extension Lifecycle {
             sidebar.sizingOptions = []
             let leading = NSSplitViewItem(sidebarWithViewController: sidebar)
             leading.canCollapse = false
-            leading.minimumThickness = 202
-            leading.maximumThickness = 375
-            leading.preferredThicknessFraction = 0.32
+            leading.minimumThickness = 304
+            leading.maximumThickness = 460
+            leading.preferredThicknessFraction = 0.39
             leading.allowsFullHeightLayout = true
             if !model.items.isEmpty { split.addSplitViewItem(leading) }
-            let content = NSHostingController(rootView: SharesView(model: model) { [weak split] empty in
+            let content = NSHostingController(rootView: SharesView(model: model, visibilityChanged: { [weak self] in self?.setSymbolVisible($0) }) { [weak split] empty in
                 guard let split, let bar = split.view.window?.toolbar else { return }
                 let visible = split.splitViewItems.first === leading
                 if empty && visible {
@@ -306,8 +287,8 @@ extension Lifecycle {
             split.addSplitViewItem(detail)
             let win = NSWindow(contentViewController: split)
             win.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-            win.contentMinSize = NSSize(width: 684, height: 430)
-            win.setContentSize(NSSize(width: 798, height: 548))
+            win.contentMinSize = NSSize(width: 780, height: 430)
+            win.setContentSize(NSSize(width: 866, height: 548))
             win.isReleasedWhenClosed = false
             win.delegate = self
             win.title = "DockOnce"
@@ -371,11 +352,16 @@ extension Lifecycle {
                 }
                 print("PASS full-width welcome, first share and last removal")
             } catch { print("FAIL sidebar transition", error); exit(1) }
-            openPreferences()
-            guard settingsPanel?.isVisible == true, statusItem == nil else { exit(1) }
-            settingsPanel?.close()
             panel?.close()
-            guard settingsPanel == nil, panel == nil else { exit(1) }
+            openPreferences()
+            do {
+                try await Diagnostics.until { self.panel?.attachedSheet?.isVisible == true }
+                guard statusItem == nil else { exit(1) }
+                model.showingSettings = false
+                try await Diagnostics.until { self.panel?.attachedSheet == nil }
+            } catch { print("FAIL settings sheet"); exit(1) }
+            panel?.close()
+            guard panel == nil else { exit(1) }
             print("PASS hidden status item, reopen, gear, preferences and window release")
             let id = UUID()
             let probe = DOShares()
@@ -420,33 +406,47 @@ private struct SidebarPane: View {
         VStack(spacing: 0) {
             ShareSidebar(
                 rows: model.items.map { share in
-                    ShareSidebar.Row(id: share.id, name: share.label, host: share.target.host,
+                    ShareSidebar.Row(id: share.id, name: share.label, server: share.target.server,
+                        deviceName: model.icons.name(for: share.target.server) ?? model.mounted(share)?.service
+                            ?? String(share.target.server.dropFirst(6)),
                         symbol: model.statusIcon(share), connected: model.stage(share) == .online,
-                        deviceModel: model.icons.code(for: share.target.server))
+                        deviceModel: model.icons.code(for: share.target.server), statusLabel: model.label(share))
                 }, selection: model.selection, dragURL: model.authorizedDragURL
             ) { model.selection = $0 }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            HStack(spacing: 14) {
-                Button(String(localized: "Freigabe hinzufügen"), systemImage: "plus") {
+            HStack(spacing: 2) {
+                sidebarAction(String(localized: "Freigabe hinzufügen"), symbol: "plus") {
                     model.edit()
-                }.help(String(localized: "Freigabe hinzufügen"))
-                Button(String(localized: "Freigabe entfernen"), systemImage: "minus") {
+                }
+                sidebarAction(String(localized: "Freigabe entfernen"), symbol: "minus") {
                     model.pendingRemoval = model.selectedShare
-                }.help(String(localized: "Freigabe entfernen")).disabled(model.selectedShare == nil)
+                }
+                .disabled(model.selectedShare == nil)
                 Spacer()
-                Button(String(localized: "Status prüfen"), systemImage: "arrow.clockwise") {
+                sidebarAction(String(localized: "Status prüfen"), symbol: "arrow.clockwise") {
                     model.refresh(resume: true)
-                }.help(String(localized: "Status prüfen"))
+                }
             }
             .disabled(model.isSaving || model.readOnly)
             .labelStyle(.iconOnly).buttonStyle(.borderless)
-            .padding(.horizontal, 16).padding(.vertical, 12)
+            .padding(.horizontal, 6).padding(.vertical, 4)
+            .overlay(alignment: .top) { Divider().padding(.horizontal, 10) }
         }
+    }
+
+    private func sidebarAction(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .frame(width: 32, height: 32)
+                .contentShape(Rectangle())
+        }
+        .help(title)
     }
 }
 
 struct SharesView: View {
     @Bindable var model: Coordinator
+    let visibilityChanged: (Bool) -> Void
     let updateSidebar: (Bool) -> Void
 
     var body: some View {
@@ -469,6 +469,9 @@ struct SharesView: View {
                 await model.icons.lookup(Set(model.items.map(\.target.server)))
             }
             .task(id: model.restoreRequests) { await model.restoreAccess() }
+            .sheet(isPresented: $model.showingSettings) {
+                AppSettings(model: model, visibilityChanged: visibilityChanged)
+            }
             .sheet(item: $model.editor) { item in
                 Editor(model: model, original: item.share)
             }
@@ -595,7 +598,28 @@ struct AppSettings: View {
     @State private var updateAuto = false
     @State private var updateInstall = false
     @State private var removeCredential: UUID?
+    @Environment(\.dismiss) private var dismiss
+
     var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(String(localized: "Einstellungen")).font(.title2.bold())
+                Spacer()
+            }.padding(.horizontal, 22).padding(.vertical, 17)
+            Divider()
+            settingsForm
+            Divider()
+            HStack {
+                Spacer()
+                Button(String(localized: "Schließen")) { dismiss() }
+                    .keyboardShortcut(.defaultAction)
+            }.padding(16)
+        }
+        .frame(width: 590, height: 568)
+        .onExitCommand { dismiss() }
+    }
+
+    private var settingsForm: some View {
         Form {
             Section(String(localized: "Allgemein")) {
                 Toggle(
@@ -647,19 +671,15 @@ struct AppSettings: View {
             }
             updates
         }.formStyle(.grouped)
-            .frame(width: 540, height: 490)
+            .scrollContentBackground(.hidden)
             .onDisappear { model.discovery.endRecheck() }
-            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { event in
-                if (event.object as? NSWindow)?.title == String(localized: "Einstellungen") {
-                    model.discovery.recheckIfDenied()
-                }
-            }
             .onAppear {
-                NSApp.activate()
+                model.discovery.recheckIfDenied()
                 model.login = SMAppService.mainApp.status
             }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) {
                 _ in
+                model.discovery.recheckIfDenied()
                 model.login = SMAppService.mainApp.status
             }
             .alert(

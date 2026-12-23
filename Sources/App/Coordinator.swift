@@ -82,6 +82,7 @@ struct EditorID: Identifiable {
     }
     @ObservationIgnored var alerts: ConnectionAlerts?
     var pendingRemoval: Share?
+    var showingSettings = false
     var editor: EditorID?
     let discovery = Discovery()
     let icons = DeviceIcons()
@@ -252,7 +253,7 @@ struct EditorID: Identifiable {
     }
     func edit(_ s: Share? = nil) {
         window(s)
-        if editor == nil { editor = EditorID(share: s) }
+        if !showingSettings && editor == nil { editor = EditorID(share: s) }
     }
     func start() {
         guard !loaded else { return }

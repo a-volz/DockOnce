@@ -529,7 +529,7 @@ struct Editor: View {
     }
     func manual(_ raw: String) {
         if let server = try? Target.parse(raw).server,
-            let device = discovery.devices.first(where: { $0.server == server && $0.model != nil }) {
+            let device = discovery.devices.first(where: { $0.server == server }) {
             model.icons.remember(device)
         }
         address = raw
