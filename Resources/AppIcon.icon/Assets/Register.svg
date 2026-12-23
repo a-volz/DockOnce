@@ -2,5 +2,5 @@
 <defs>
 <linearGradient id="paint0" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#CDFFF6"/><stop offset="0.3333333333333333" stop-color="#78D6CD"/><stop offset="0.6666666666666666" stop-color="#4ABBBD"/><stop offset="1" stop-color="#31848E"/></linearGradient>
 </defs>
-<path opacity="1" fill="url(#paint0)" fill-rule="evenodd" d="M130 268 C130 195 181 137 259 137 H372 C439 137 451 216 516 216 H764 C838 216 894 268 894 346 V755 Q894 883 764 883 H260 Q130 883 130 755 Z"/>
+<path opacity="1" fill="url(#paint0)" fill-rule="evenodd" d="M130 268 C130 195 181 137 259 137 H372 C439 137 451 216 516 216 H764 C838 216 894 268 894 346 V680 Q894 808 764 808 H260 Q130 808 130 680 Z"/>
 </svg>

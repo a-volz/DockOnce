@@ -23,20 +23,15 @@ enum Stage: Equatable {
     }
 }
 @MainActor private final class UpdateEvents: NSObject, SPUUpdaterDelegate {
-    func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
-        Coordinator.shared.stop()
-    }
     func updater(
         _ updater: SPUUpdater, shouldPostponeRelaunchForUpdate item: SUAppcastItem,
         untilInvokingBlock installHandler: @escaping () -> Void
     ) -> Bool {
-        let c = Coordinator.shared
-        guard c.busyForUpdate else { return false }
-        Task {
-            while c.busyForUpdate { try? await Task.sleep(for: .seconds(1)) }
-            installHandler()
-        }
-        return true
+        Coordinator.shared.deferRelaunchIfNeeded(installHandler)
+    }
+
+    func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
+        Coordinator.shared.cancelDeferredRelaunch()
     }
 }
 struct EditorID: Identifiable {
@@ -82,16 +77,19 @@ struct EditorID: Identifiable {
     @ObservationIgnored var alerts: ConnectionAlerts?
     var pendingRemoval: Share?
     var showingSettings = false
-    var editor: EditorID?
+    var editor: EditorID? {
+        didSet { if editor == nil { resumeUpdateWhenReady() } }
+    }
     let discovery = Discovery()
     let icons = DeviceIcons()
     var login = SMAppService.mainApp.status
     var updater: SPUStandardUpdaterController?
     private let events = UpdateEvents()
-    var busyForUpdate: Bool {
-        isSaving || editor != nil || !active.isEmpty || state.values.contains(.disconnecting)
+    private var pendingInstall: (() -> Void)?
+    var waitingToRelaunch: Bool { pendingInstall != nil }
+    var isSaving = false {
+        didSet { if !isSaving { resumeUpdateWhenReady() } }
     }
-    var isSaving = false
     private var stopped = false
     private var loaded = false
     private var monitors = [NSObjectProtocol]()
@@ -324,6 +322,7 @@ struct EditorID: Identifiable {
     }
     func stop() {
         stopped = true
+        pendingInstall = nil
         alerts?.stop()
         closeFinderAccess()
         network.cancel()
@@ -380,11 +379,45 @@ struct EditorID: Identifiable {
         }
     }
     func updates() {
-        if let updater {
+        guard let updater else { return }
+        performUpdateCheck { updater.checkForUpdates(nil) }
+    }
+
+    func performUpdateCheck(_ check: () -> Void) {
+        guard !waitingToRelaunch else { return }
+        NSApp.activate()
+        check()
+    }
+
+    // Only unfinished edits and sheets need to hold up Sparkle. Network jobs
+    // are cancelled in applicationWillTerminate, once termination is certain.
+    func deferRelaunchIfNeeded(_ install: @escaping () -> Void) -> Bool {
+        guard showingSettings || editor != nil || isSaving || sharesWindow?.attachedSheet != nil
+        else { return false }
+        pendingInstall = install
+        showingSettings = false
+        if editor != nil || sharesWindow?.attachedSheet != nil {
             NSApp.activate()
-            updater.checkForUpdates(nil)
+            sharesWindow?.makeKeyAndOrderFront(nil)
+        }
+        resumeUpdateWhenReady()
+        return true
+    }
+
+    func cancelDeferredRelaunch() { pendingInstall = nil }
+
+    func resumeUpdateWhenReady() {
+        guard waitingToRelaunch else { return }
+        // Leave the sheet dismissal / save callback before reentering Sparkle.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.stopped, !self.isSaving, self.editor == nil,
+                !self.showingSettings, self.sharesWindow?.attachedSheet == nil else { return }
+            guard let install = self.pendingInstall else { return }
+            self.pendingInstall = nil
+            install()
         }
     }
+
     @discardableResult private func apply(_ proposed: Config) -> Bool {
         var value = proposed
         let invalid = Set(config.items.compactMap { old -> UUID? in

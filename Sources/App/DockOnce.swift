@@ -172,6 +172,10 @@ extension Lifecycle {
 }
 
 @MainActor final class Lifecycle: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSWindowDelegate {
+    func windowDidEndSheet(_ notification: Notification) {
+        model.resumeUpdateWhenReady()
+    }
+
     func windowWillClose(_ notification: Notification) {
         guard let win = notification.object as? NSWindow else { return }
         if win === panel {
@@ -381,8 +385,36 @@ extension Lifecycle {
             do {
                 try await Diagnostics.until { self.panel?.attachedSheet?.isVisible == true }
                 guard statusItem == nil else { exit(1) }
-                model.showingSettings = false
-                try await Diagnostics.until { self.panel?.attachedSheet == nil }
+                guard let settings = panel?.attachedSheet else { exit(1) }
+                var checks = 0
+                model.performUpdateCheck { checks += 1 }
+                model.cancelDeferredRelaunch()
+                try await Task.sleep(for: .milliseconds(50))
+                guard checks == 1, model.showingSettings, panel?.attachedSheet === settings,
+                    settings.isVisible else { exit(1) }
+                print("PASS update check and cancellation keep settings open")
+                var installs = 0
+                guard model.deferRelaunchIfNeeded({
+                    guard self.panel?.attachedSheet == nil else { exit(1) }
+                    installs += 1
+                }) else { exit(1) }
+                try await Diagnostics.until { installs == 1 }
+                model.isSaving = true
+                model.editor = EditorID(share: nil)
+                guard model.deferRelaunchIfNeeded({ installs += 1 }) else { exit(1) }
+                model.editor = nil
+                try await Task.sleep(for: .milliseconds(50))
+                guard installs == 1, model.waitingToRelaunch else { exit(1) }
+                model.isSaving = false
+                model.resumeUpdateWhenReady()
+                try await Diagnostics.until { installs == 2 }
+                model.isSaving = true
+                guard model.deferRelaunchIfNeeded({ installs += 1 }) else { exit(1) }
+                model.cancelDeferredRelaunch()
+                model.isSaving = false
+                try await Task.sleep(for: .milliseconds(50))
+                guard installs == 2, !model.waitingToRelaunch else { exit(1) }
+                print("PASS update relaunch after settings, editing, saving, duplicate events and abort")
             } catch { print("FAIL settings sheet"); exit(1) }
             panel?.close()
             guard panel == nil else { exit(1) }
@@ -415,7 +447,19 @@ extension Lifecycle {
                     if failure == .configuration { throw failure }
                 }
                 print("PASS Keychain insert/read/host binding/delete, D2 resource")
-                exit(0)
+                model.state[UUID()] = .disconnecting
+                guard !model.deferRelaunchIfNeeded({ exit(1) }) else { exit(1) }
+                print("PASS pending network activity permits termination")
+                openPreferences()
+                try await Diagnostics.until { self.panel?.attachedSheet?.isVisible == true }
+                guard model.deferRelaunchIfNeeded({
+                    guard self.panel?.attachedSheet == nil else { exit(1) }
+                    print("PASS update termination from open settings")
+                    NSApp.terminate(nil)
+                    exit(1)
+                }) else { exit(1) }
+                try await Task.sleep(for: .seconds(4))
+                exit(1)
             } catch {
                 try? await model.vault.remove(id)
                 print("FAIL \(error.localizedDescription)")
@@ -493,10 +537,10 @@ struct SharesView: View {
                 await model.icons.lookup(Set(model.items.map(\.target.server)))
             }
             .task(id: model.restoreRequests) { await model.restoreAccess() }
-            .sheet(isPresented: $model.showingSettings) {
+            .sheet(isPresented: $model.showingSettings, onDismiss: model.resumeUpdateWhenReady) {
                 AppSettings(model: model, visibilityChanged: visibilityChanged)
             }
-            .sheet(item: $model.editor) { item in
+            .sheet(item: $model.editor, onDismiss: model.resumeUpdateWhenReady) { item in
                 Editor(model: model, original: item.share)
             }
             .alert(

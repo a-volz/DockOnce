@@ -11,21 +11,30 @@
       "name": "Halt",
       "layers": [
         {
-          "name": "Schnitt",
-          "hidden-specializations": [
+          "name": "Lippe",
+          "image-name": "Lippe.svg",
+          "fill-specializations": [
             {
               "appearance": "dark",
-              "value": true
+              "value": {
+                "linear-gradient": [
+                  "extended-srgb:0.38431,0.61961,0.62353,1.00000",
+                  "extended-srgb:0.18824,0.38039,0.41176,1.00000"
+                ]
+              }
             }
-          ],
+          ]
+        },
+        {
+          "name": "Schnitt",
           "image-name": "Schnitt.svg",
           "fill-specializations": [
             {
               "appearance": "dark",
               "value": {
                 "linear-gradient": [
-                  "extended-srgb:0.09804,0.21961,0.23922,1.00000",
-                  "extended-srgb:0.08235,0.20000,0.22353,1.00000"
+                  "extended-srgb:0.09412,0.21961,0.23922,1.00000",
+                  "extended-srgb:0.20392,0.38039,0.40784,1.00000"
                 ]
               }
             }
@@ -43,12 +52,16 @@
       "specular": false,
       "translucency": {
         "enabled": false,
-        "value": 0.12
+        "value": 0
       }
     },
     {
       "name": "Anker",
       "layers": [
+        {
+          "name": "Rundung",
+          "image-name": "Rundung.svg"
+        },
         {
           "name": "Anker",
           "image-name": "Anker.svg",
@@ -67,12 +80,12 @@
       ],
       "shadow": {
         "kind": "neutral",
-        "opacity": 0.31
+        "opacity": 0.33
       },
       "specular": false,
       "translucency": {
-        "enabled": true,
-        "value": 0.12
+        "enabled": false,
+        "value": 0
       }
     },
     {
@@ -101,7 +114,7 @@
       "specular": false,
       "translucency": {
         "enabled": false,
-        "value": 0.12
+        "value": 0
       }
     },
     {
@@ -130,7 +143,7 @@
       "specular": false,
       "translucency": {
         "enabled": false,
-        "value": 0.12
+        "value": 0
       }
     }
   ],

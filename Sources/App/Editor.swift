@@ -170,6 +170,10 @@ struct Editor: View {
             }
             .clipped()
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: page)
+            if model.waitingToRelaunch {
+                Text(String(localized: "Schließe diesen Dialog ab, damit DockOnce das Update installieren kann."))
+                    .foregroundStyle(.secondary).padding(.horizontal).padding(.bottom, 8)
+            }
             if !error.isEmpty {
                 Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).padding(
                     .horizontal

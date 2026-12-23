@@ -1,6 +1,23 @@
 {
   "sourceLanguage": "de",
   "strings": {
+    "Schließe diesen Dialog ab, damit DockOnce das Update installieren kann.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schließe diesen Dialog ab, damit DockOnce das Update installieren kann."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finish or cancel editing so DockOnce can install the update."
+          }
+        }
+      }
+    },
     "Wähle eine Freigabe in der Seitenleiste aus.": {
       "extractionState": "manual",
       "localizations": {
