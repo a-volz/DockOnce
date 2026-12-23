@@ -16,21 +16,24 @@ enum Volumes {
                 withUnsafeBytes(of: &field) { String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self) }
             }
             guard str(&fs.f_fstypename) == "smbfs", fs.f_owner == getuid() else { return nil }
-            let source = str(&fs.f_mntfromname)
-            let path = str(&fs.f_mntonname)
-            guard var components = URLComponents(string: "smb:" + source), components.password == nil else {
-                return nil
-            }
-            let user = components.user
-            components.user = nil
-            components.host = components.host?.replacingOccurrences(of: "._smb._tcp.local.", with: ".local")
-            guard let raw = components.string, let dest = try? Target.parse(raw), !dest.share.isEmpty
-            else { return nil }
-            return Volume(path: path, target: dest, user: user)
+            return parse(str(&fs.f_mntfromname), path: str(&fs.f_mntonname))
         }
     }
+
+    static func parse(_ source: String, path: String) -> Volume? {
+        guard var parts = URLComponents(string: "smb:" + source), parts.password == nil,
+            let host = parts.host else { return nil }
+        let user = parts.user
+        parts.user = nil
+        let name = BonjourRoute.instance(host)
+        // Validate the share with the normal parser, keeping DNS-SD labels out of host input.
+        if name != nil { parts.host = "service.invalid" }
+        guard let raw = parts.string, let target = try? Target.parse(raw), !target.share.isEmpty
+        else { return nil }
+        return Volume(path: path, target: target, user: user, service: name)
+    }
     static func unmount(_ v: Volume) async throws {
-        guard snapshot().contains(v) else { throw Issue.conflict }
+        guard snapshot().contains(where: { v.sameSource(as: $0) }) else { throw Issue.conflict }
         try await FileManager.default.unmountVolume(at: v.url, options: .withoutUI)
     }
 }
@@ -48,7 +51,7 @@ enum Volumes {
         request = nil
         waiter.resume(with: result)
     }
-    func run(_ target: Target, secret: Secret?) async throws -> [String] {
+    func run(_ target: Target, secret: Secret?, route: BonjourRoute? = nil) async throws -> [String] {
         guard !target.share.isEmpty, secret == nil || secret?.server == target.server else {
             throw Issue.address
         }
@@ -60,7 +63,7 @@ enum Volumes {
                 options["UIOption"] = "NoUI"
                 options["Guest"] = secret == nil
                 let status = NetFSMountURLAsync(
-                    target.url as CFURL, nil, secret?.user as CFString?, secret?.password as CFString?,
+                    (route?.url(for: target) ?? target.url) as CFURL, nil, secret?.user as CFString?, secret?.password as CFString?,
                     options, nil, &request, .main
                 ) { [weak self] code, _, array in
                     let paths = (array as? [String]) ?? []

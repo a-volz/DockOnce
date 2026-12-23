@@ -15,7 +15,7 @@ Quellcode und Veröffentlichungen liegen unter [a-volz/DockOnce](https://github.
 3. Archiv exportieren und bei Apple einreichen.
 
 ```sh
-version=1.0.5
+version=1.0.6
 dest="work/release-$version"
 Scripts/archive.sh "$dest"
 xcrun notarytool submit "$dest/notary.zip" --keychain-profile "$NOTARY_PROFILE" --wait

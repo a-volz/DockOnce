@@ -50,6 +50,34 @@ enum Issue: Error, Equatable, LocalizedError {
     }
 }
 
+/// Finder identifies a local SMB service by its instance name, not the SRV host.
+/// Only use a fresh, matching SRV answer to choose a mount URL.
+struct BonjourRoute: Sendable {
+    static let suffix = "._smb._tcp.local"
+    let name: String
+    let server: String
+
+    static func instance(_ host: String) -> String? {
+        let value = host.hasSuffix(".") ? String(host.dropLast()) : host
+        guard value.lowercased().hasSuffix(suffix) else { return nil }
+        let name = String(value.dropLast(suffix.count))
+        guard (1...63).contains(name.utf8.count), Target.validPath(name),
+            !name.contains(where: { "@:#?%".contains($0) }) else { return nil }
+        return name
+    }
+
+    func url(for target: Target) -> URL? {
+        guard target.server == server, target.host.hasSuffix(".local"), target.port == 445,
+            !target.share.isEmpty, Self.instance(name + Self.suffix) == name,
+            let label = name.addingPercentEncoding(withAllowedCharacters: CharacterSet(
+                charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")),
+            var parts = URLComponents(string: "smb://" + label + Self.suffix),
+            parts.host == name + Self.suffix, parts.user == nil, parts.port == nil else { return nil }
+        parts.path = "/" + target.share
+        return parts.url
+    }
+}
+
 struct Target: Codable, Equatable, Hashable, Sendable {
     let host: String
     let port: Int
@@ -168,6 +196,24 @@ struct Volume: Identifiable, Equatable, Sendable {
     let path: String
     let target: Target
     let user: String?
+    var service: String? = nil
+    func resolved(using servers: [String: String]) -> Volume? {
+        guard let service else { return self }
+        guard let server = servers[service], var dest = try? Target.parse(server),
+            dest.port == target.port, dest.share.isEmpty else { return nil }
+        dest.share = target.share
+        return Volume(path: path, target: dest, user: user, service: service)
+    }
+
+    func sameSource(as other: Volume) -> Bool {
+        guard service != nil else { return self == other }
+        return service == other.service && path == other.path && user == other.user
+            && target.port == other.target.port && target.share == other.target.share
+    }
+
+    var finderURL: URL {
+        service.flatMap { BonjourRoute(name: $0, server: target.server).url(for: target) } ?? target.url
+    }
     var url: URL { URL(fileURLWithPath: path, isDirectory: true) }
 }
 struct Secret: Codable, Sendable {

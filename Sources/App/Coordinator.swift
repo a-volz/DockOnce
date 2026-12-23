@@ -47,21 +47,20 @@ struct EditorID: Identifiable {
     static let shared = Coordinator()
     let vault = Vault()
     private let store: Store
+    let routes = BonjourRoutes()
     private let mountVolume: @MainActor (Target, Secret?) async throws -> [String]
     private let snapshot: @Sendable () -> [Volume]
     init(
         store: Store = Store(), snapshot: @escaping @Sendable () -> [Volume] = Volumes.snapshot,
-        mountVolume: @escaping @MainActor (Target, Secret?) async throws -> [String] = {
-            try await Mount().run($0, secret: $1)
-        }
+        mountVolume: (@MainActor (Target, Secret?) async throws -> [String])? = nil
     ) {
         self.store = store
         self.snapshot = snapshot
-        self.mountVolume = mountVolume
+        self.mountVolume = mountVolume ?? { [routes] in try await routes.mount($0, secret: $1) }
     }
-    private func scan() async -> [Volume] {
+    func scan() async -> [Volume] {
         let read = snapshot
-        return await Task.detached { read() }.value
+        return await routes.normalize(Task.detached { read() }.value)
     }
     var config = Config()
     var volumes = [Volume]()
@@ -81,8 +80,11 @@ struct EditorID: Identifiable {
             selectedID = newValue
         }
     }
+    @ObservationIgnored var alerts: ConnectionAlerts?
+    var pendingRemoval: Share?
     var editor: EditorID?
     let discovery = Discovery()
+    let icons = DeviceIcons()
     var login = SMAppService.mainApp.status
     var updater: SPUStandardUpdaterController?
     private let events = UpdateEvents()
@@ -235,7 +237,7 @@ struct EditorID: Identifiable {
         // Recheck the kernel mount table (MNT_NOWAIT) only at drag start.
         // Never export an SMB address or a path now occupied by another share.
         guard let share = lookup(id), stage(share) == .online, let volume = mounted(share),
-            volume.path.hasPrefix("/"), volume.path != "/", snapshot().contains(volume)
+            volume.path.hasPrefix("/"), volume.path != "/", snapshot().contains(where: { volume.sameSource(as: $0) })
         else { return nil }
         return volume.url
     }
@@ -257,6 +259,7 @@ struct EditorID: Identifiable {
         loaded = true
         do {
             config = try store.read()
+            icons.configure(items)
             var sid: SecuritySessionId = 0
             _ = SessionGetInfo(SecuritySessionId.max, &sid, nil)
             let session = "\(sid)-\(Self.boot())"
@@ -322,6 +325,7 @@ struct EditorID: Identifiable {
     }
     func stop() {
         stopped = true
+        alerts?.stop()
         closeFinderAccess()
         network.cancel()
         retryTimer?.cancel()
@@ -394,8 +398,13 @@ struct EditorID: Identifiable {
         if config == value { return true }
         do {
             try store.write(value)
+            let changedShares = value.items != items
             config = value
-            for id in invalid { dragGrants[id] = nil }
+            if loaded && changedShares { icons.configure(items) }
+            for id in invalid {
+                dragGrants[id] = nil
+                alerts?.forget(id)
+            }
             return true
         } catch {
             problem = Issue.configuration.message
@@ -436,6 +445,8 @@ struct EditorID: Identifiable {
     func reconcile(_ s: Share, wake: Bool) {
         let id = s.id
         guard active[id] == nil, stage(s) != .disconnecting, !stopped else { return }
+        let monitoring = !config.suspended && !config.paused.contains(id)
+        if !monitoring { alerts?.forget(id) }
         if mounted(s) != nil {
             if stage(s) == .failed(.busy) { return }
             if deadlines[id] != nil || queue.contains(id) { cancel(id) }
@@ -446,12 +457,15 @@ struct EditorID: Identifiable {
             attempted.insert(id)
             if !online || uncertain.contains(id) {
                 state[id] = .uncertain
+                if !online && monitoring { alerts?.unavailable(s) }
                 if online && !config.suspended && !config.paused.contains(id) { probe(s) }
             } else {
                 state[id] = .online
+                if monitoring { alerts?.available(id) }
             }
             return
         }
+        if monitoring { alerts?.unavailable(s) }
         probes.removeValue(forKey: id)?.cancel()
         uncertain.remove(id)
         if volumes.contains(where: { $0.target.key == s.target.key }) {
@@ -501,6 +515,9 @@ struct EditorID: Identifiable {
                     }
                     self.uncertain.remove(s.id)
                     self.state[s.id] = .online
+                    if !self.config.suspended && !self.config.paused.contains(s.id) {
+                        self.alerts?.available(s.id)
+                    }
                     self.probes.removeValue(forKey: s.id)?.cancel()
                 }
             }
@@ -509,7 +526,11 @@ struct EditorID: Identifiable {
         probes[s.id] = Task {
             try? await Task.sleep(for: .seconds(5))
             connection.cancel()
-            if !Task.isCancelled { probes[s.id] = nil }
+            guard !Task.isCancelled, generations[s.id] == token else { return }
+            probes[s.id] = nil
+            if !config.suspended && !config.paused.contains(s.id) && uncertain.contains(s.id) {
+                alerts?.unavailable(s)
+            }
         }
     }
     func check(_ s: Share) {
@@ -569,6 +590,7 @@ struct EditorID: Identifiable {
         var change = config
         change.suspended = flag
         guard apply(change) else { return }
+        if flag { for s in items { alerts?.forget(s.id) } }
         for s in items where mounted(s) == nil {
             cancel(s.id)
             state[s.id] = .idle
@@ -580,6 +602,7 @@ struct EditorID: Identifiable {
         change.paused.insert(s.id)
         change.manual.remove(s.id)
         guard apply(change) else { return }
+        alerts?.forget(s.id)
         cancel(s.id)
         state[s.id] = .idle
         guard unmount, let volume = mounted(s) else {
@@ -860,7 +883,7 @@ struct EditorID: Identifiable {
         Task {
             do {
                 guard (await scan()).contains(volume), mounted(s) == volume,
-                    NSWorkspace.shared.open(volume.target.url)
+                    NSWorkspace.shared.open(volume.finderURL)
                 else { throw Issue.unavailableShare }
             } catch {
                 problem = Issue.unavailableShare.message

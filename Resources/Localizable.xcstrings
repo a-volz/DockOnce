@@ -1,6 +1,40 @@
 {
   "sourceLanguage": "de",
   "strings": {
+    "Verbindung unterbrochen": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbindung unterbrochen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connection Lost"
+          }
+        }
+      }
+    },
+    "Die Freigabe „%@“ ist nicht erreichbar.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Freigabe „%@“ ist nicht erreichbar."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The share “%@” is unavailable."
+          }
+        }
+      }
+    },
     "In die Finder-Favoriten ziehen": {
       "extractionState": "manual",
       "localizations": {

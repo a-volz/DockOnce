@@ -9,10 +9,11 @@ struct ShareSidebar: NSViewRepresentable {
         let host: String
         let symbol: String
         let connected: Bool
+        var deviceModel: String? = nil
     }
 
     let rows: [Row]
-    let selection: UUID
+    let selection: UUID?
     let dragURL: (UUID) -> URL?
     let select: (UUID) -> Void
 
@@ -25,7 +26,7 @@ struct ShareSidebar: NSViewRepresentable {
         scroll.drawsBackground = false
         let table = NSTableView()
         table.headerView = nil
-        table.style = .inset
+        table.style = .sourceList
         table.backgroundColor = .clear
         table.rowHeight = 45
         table.allowsEmptySelection = false
@@ -89,6 +90,8 @@ struct ShareSidebar: NSViewRepresentable {
             cell.toolTip = item.connected ? String(localized: "In die Finder-Favoriten ziehen") : nil
             cell.name.stringValue = item.name
             cell.host.stringValue = item.host
+            cell.device.image = item.deviceModel.flatMap { Device.icon(for: $0) }
+            cell.device.isHidden = cell.device.image == nil
             cell.icon.image = NSImage(systemSymbolName: item.symbol, accessibilityDescription: nil)
             cell.icon.contentTintColor = item.connected ? .systemGreen : .secondaryLabelColor
             return cell
@@ -99,6 +102,7 @@ struct ShareSidebar: NSViewRepresentable {
         let name = NSTextField(labelWithString: "")
         let host = NSTextField(labelWithString: "")
         let icon = NSImageView()
+        let device = NSImageView()
 
         override init(frame: NSRect) {
             super.init(frame: frame)
@@ -113,10 +117,15 @@ struct ShareSidebar: NSViewRepresentable {
             labels.orientation = .vertical
             labels.alignment = .leading
             labels.spacing = 2
-            let content = NSStackView(views: [icon, labels])
+            device.imageScaling = .scaleProportionallyDown
+            let content = NSStackView(views: [device, labels])
+            content.addView(icon, in: .trailing)
+            content.spacing = 6
             content.translatesAutoresizingMaskIntoConstraints = false
             addSubview(content)
             NSLayoutConstraint.activate([
+                device.widthAnchor.constraint(equalToConstant: 28),
+                device.heightAnchor.constraint(equalToConstant: 28),
                 icon.widthAnchor.constraint(equalToConstant: 16),
                 content.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
                 content.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),

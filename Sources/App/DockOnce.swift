@@ -43,7 +43,7 @@ import SwiftUI
     }
 }
 
-extension Lifecycle: NSMenuDelegate {
+extension Lifecycle {
     private func installWindowCommands() {
         guard NSApp.mainMenu == nil else { return }
         let main = NSMenu()
@@ -84,14 +84,43 @@ extension Lifecycle: NSMenuDelegate {
         item.button?.image = icon
         item.button?.setAccessibilityLabel("DockOnce")
         item.button?.toolTip = "DockOnce"
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        menu.delegate = self
-        item.menu = menu
+        item.button?.target = self
+        item.button?.action = #selector(statusClick(_:))
+        item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         statusItem = item
     }
 
-    func menuNeedsUpdate(_ menu: NSMenu) {
+    @objc private func statusClick(_ button: NSStatusBarButton) {
+        guard let event = NSApp.currentEvent, event.type == .rightMouseUp else {
+            show()
+            return
+        }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        populateMenu(menu)
+        // The mirrored status item can belong to a different display than its window.
+        let mouse = NSEvent.mouseLocation
+        let local = button.convert(event.locationInWindow, from: nil)
+        let displays = NSScreen.screens
+        let height = displays.first(where: { $0.frame.contains(mouse) }).map {
+            let inset = $0.frame.maxY - $0.visibleFrame.maxY
+            return inset > 0 ? inset : max($0.safeAreaInsets.top, NSStatusBar.system.thickness)
+        } ?? NSStatusBar.system.thickness
+        let point = Self.menuAnchor(mouse, offset: local.x - button.bounds.minX,
+            width: button.bounds.width, barHeight: height, screens: displays.map(\.frame))
+        button.highlight(true)
+        defer { button.highlight(false) }
+        menu.popUp(positioning: nil, at: point, in: nil)
+    }
+
+    static func menuAnchor(_ mouse: NSPoint, offset: CGFloat, width: CGFloat,
+        barHeight: CGFloat, screens: [NSRect]) -> NSPoint {
+        guard let screen = screens.first(where: { $0.contains(mouse) }) else { return mouse }
+        let dx = (0...width).contains(offset) ? offset : width / 2
+        return NSPoint(x: max(screen.minX, mouse.x - dx), y: screen.maxY - barHeight)
+    }
+
+    func populateMenu(_ menu: NSMenu) {
         menu.removeAllItems()
         let model = self.model
         model.refresh()
@@ -153,30 +182,6 @@ extension Lifecycle: NSMenuDelegate {
     }
 }
 
-private struct SettingsGear: View {
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: "gearshape").font(.system(size: 16, weight: .medium))
-                .frame(width: 26, height: 26).contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .modifier(GearSurface())
-        .accessibilityLabel(String(localized: "Einstellungen")).help(String(localized: "Einstellungen (⌘,)"))
-        .padding(2)
-    }
-}
-private struct GearSurface: ViewModifier {
-    @ViewBuilder func body(content: Content) -> some View {
-        if #available(macOS 26, *) {
-            content.glassEffect(.regular.interactive(), in: Circle())
-        } else {
-            content.background(.regularMaterial, in: Circle()).overlay(
-                Circle().strokeBorder(.secondary.opacity(0.25)))
-        }
-    }
-}
-
 @MainActor final class Lifecycle: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         guard let win = notification.object as? NSWindow else { return }
@@ -190,14 +195,15 @@ private struct GearSurface: ViewModifier {
         }
     }
 
+    private var notifications: NotificationService?
     private var statusItem: NSStatusItem?
     private var settingsPanel: NSWindow?
     private let settingsID = NSToolbarItem.Identifier("DockOnce.settings")
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.flexibleSpace, settingsID]
+        model.items.isEmpty ? [.flexibleSpace, settingsID] : [.sidebarTrackingSeparator, .flexibleSpace, settingsID]
     }
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        toolbarDefaultItemIdentifiers(toolbar)
+        [.sidebarTrackingSeparator, .flexibleSpace, settingsID]
     }
     func toolbar(
         _ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
@@ -208,8 +214,7 @@ private struct GearSurface: ViewModifier {
         item.label = String(localized: "Einstellungen")
         item.toolTip = String(localized: "Einstellungen (⌘,)")
         item.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: item.label)
-        item.isBordered = false
-        item.view = NSHostingView(rootView: SettingsGear { [weak self] in self?.openPreferences() })
+        item.isBordered = true
         item.target = self
         item.action = #selector(openPreferences)
         return item
@@ -242,6 +247,8 @@ private struct GearSurface: ViewModifier {
                 return
             }
         #endif
+        notifications = NotificationService()
+        notifications?.install(on: model)
         model.showWindow = { [weak self] in self?.show() }
         setSymbolVisible(UserDefaults.standard.object(forKey: "showSymbol") as? Bool ?? true)
         model.start()
@@ -269,18 +276,45 @@ private struct GearSurface: ViewModifier {
     func show() {
         installWindowCommands()
         if panel == nil {
-            let win = NSWindow(contentViewController: NSHostingController(rootView: SharesView(model: model)))
-            win.styleMask = [.titled, .closable]
-            win.backgroundColor = .windowBackgroundColor
-            win.titlebarAppearsTransparent = true
-            win.titlebarSeparatorStyle = .line
+            let split = NSSplitViewController()
+            split.splitView.isVertical = true
+            let sidebar = NSHostingController(rootView: SidebarPane(model: model))
+            sidebar.sizingOptions = []
+            let leading = NSSplitViewItem(sidebarWithViewController: sidebar)
+            leading.canCollapse = false
+            leading.minimumThickness = 202
+            leading.maximumThickness = 375
+            leading.preferredThicknessFraction = 0.32
+            leading.allowsFullHeightLayout = true
+            if !model.items.isEmpty { split.addSplitViewItem(leading) }
+            let content = NSHostingController(rootView: SharesView(model: model) { [weak split] empty in
+                guard let split, let bar = split.view.window?.toolbar else { return }
+                let visible = split.splitViewItems.first === leading
+                if empty && visible {
+                    if let index = bar.items.firstIndex(where: { $0.itemIdentifier == .sidebarTrackingSeparator }) {
+                        bar.removeItem(at: index)
+                    }
+                    split.removeSplitViewItem(leading)
+                } else if !empty && !visible {
+                    split.insertSplitViewItem(leading, at: 0)
+                    bar.insertItem(withItemIdentifier: .sidebarTrackingSeparator, at: 0)
+                }
+            })
+            content.sizingOptions = []
+            let detail = NSSplitViewItem(viewController: content)
+            detail.minimumThickness = 470
+            split.addSplitViewItem(detail)
+            let win = NSWindow(contentViewController: split)
+            win.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+            win.contentMinSize = NSSize(width: 684, height: 430)
+            win.setContentSize(NSSize(width: 798, height: 548))
             win.isReleasedWhenClosed = false
             win.delegate = self
             win.title = "DockOnce"
             let bar = NSToolbar(identifier: "DockOnce.shares")
             bar.delegate = self
             bar.displayMode = .iconOnly
-            win.toolbarStyle = .unifiedCompact
+            win.toolbarStyle = .unified
             win.toolbar = bar
             win.setFrameAutosaveName("DockOncePreferences")
             win.center()
@@ -290,15 +324,16 @@ private struct GearSurface: ViewModifier {
         model.login = SMAppService.mainApp.status
         NSApp.activate()
         panel?.makeKeyAndOrderFront(nil)
+        notifications?.requestIfNeeded()
         model.refresh()
     }
     #if DEBUG
         func selfCheck() async {
             let menu = NSMenu()
             menu.autoenablesItems = false
-            menuNeedsUpdate(menu)
+            populateMenu(menu)
             let count = menu.numberOfItems
-            menuNeedsUpdate(menu)
+            populateMenu(menu)
             guard count == menu.numberOfItems,
                 menu.item(withTitle: String(localized: "Einstellungen …"))?.target != nil
             else {
@@ -315,6 +350,27 @@ private struct GearSurface: ViewModifier {
             guard panel?.isVisible == true,
                 panel?.toolbar?.items.contains(where: { $0.itemIdentifier == settingsID }) == true
             else { exit(1) }
+            guard let split = panel?.contentViewController as? NSSplitViewController,
+                split.splitViewItems.count == 1, let detail = split.splitViewItems.last,
+                let toolbar = panel?.toolbar else { exit(1) }
+            do {
+                let sample = Share(target: try Target.parse("test.invalid/Photos"), name: "", account: nil,
+                    onStart: false, reconnect: false)
+                for _ in 0..<2 {
+                    model.config.items = [sample]
+                    try await Diagnostics.until {
+                        split.splitViewItems.count == 2 && toolbar.items.first?.itemIdentifier == .sidebarTrackingSeparator
+                    }
+                    model.config.items = []
+                    try await Diagnostics.until {
+                        split.splitViewItems.count == 1 && toolbar.items.first?.itemIdentifier != .sidebarTrackingSeparator
+                    }
+                    split.view.layoutSubtreeIfNeeded()
+                    guard abs(detail.viewController.view.bounds.width - split.view.bounds.width) < 1,
+                        toolbar.items.contains(where: { $0.itemIdentifier == settingsID }) else { exit(1) }
+                }
+                print("PASS full-width welcome, first share and last removal")
+            } catch { print("FAIL sidebar transition", error); exit(1) }
             openPreferences()
             guard settingsPanel?.isVisible == true, statusItem == nil else { exit(1) }
             settingsPanel?.close()
@@ -358,9 +414,41 @@ private struct GearSurface: ViewModifier {
         }
     #endif
 }
+private struct SidebarPane: View {
+    @Bindable var model: Coordinator
+    var body: some View {
+        VStack(spacing: 0) {
+            ShareSidebar(
+                rows: model.items.map { share in
+                    ShareSidebar.Row(id: share.id, name: share.label, host: share.target.host,
+                        symbol: model.statusIcon(share), connected: model.stage(share) == .online,
+                        deviceModel: model.icons.code(for: share.target.server))
+                }, selection: model.selection, dragURL: model.authorizedDragURL
+            ) { model.selection = $0 }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            HStack(spacing: 14) {
+                Button(String(localized: "Freigabe hinzufügen"), systemImage: "plus") {
+                    model.edit()
+                }.help(String(localized: "Freigabe hinzufügen"))
+                Button(String(localized: "Freigabe entfernen"), systemImage: "minus") {
+                    model.pendingRemoval = model.selectedShare
+                }.help(String(localized: "Freigabe entfernen")).disabled(model.selectedShare == nil)
+                Spacer()
+                Button(String(localized: "Status prüfen"), systemImage: "arrow.clockwise") {
+                    model.refresh(resume: true)
+                }.help(String(localized: "Status prüfen"))
+            }
+            .disabled(model.isSaving || model.readOnly)
+            .labelStyle(.iconOnly).buttonStyle(.borderless)
+            .padding(.horizontal, 16).padding(.vertical, 12)
+        }
+    }
+}
+
 struct SharesView: View {
     @Bindable var model: Coordinator
-    @State private var remove: Share?
+    let updateSidebar: (Bool) -> Void
+
     var body: some View {
         VStack(spacing: 0) {
             shares
@@ -371,10 +459,14 @@ struct SharesView: View {
                     Button("OK") { model.problem = nil }
                 }.padding()
             }
-        }.frame(width: 740, height: 505)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) {
                 _ in
                 model.login = SMAppService.mainApp.status
+            }
+            .onChange(of: model.items.isEmpty) { _, empty in updateSidebar(empty) }
+            .task(id: Set(model.items.map(\.target.server))) {
+                await model.icons.lookup(Set(model.items.map(\.target.server)))
             }
             .task(id: model.restoreRequests) { await model.restoreAccess() }
             .sheet(item: $model.editor) { item in
@@ -382,7 +474,7 @@ struct SharesView: View {
             }
             .alert(
                 String(localized: "Freigabe entfernen?"),
-                isPresented: Binding(get: { remove != nil }, set: { if !$0 { remove = nil } }), presenting: remove
+                isPresented: Binding(get: { model.pendingRemoval != nil }, set: { if !$0 { model.pendingRemoval = nil } }), presenting: model.pendingRemoval
             ) { s in
                 if let a = s.account, model.items.filter({ $0.account == a }).count == 1 {
                     Button(String(localized: "Freigabe und Zugangsdaten entfernen"), role: .destructive) {
@@ -423,46 +515,16 @@ struct SharesView: View {
                 Spacer()
             }.frame(maxWidth: .infinity)
         } else if let selected = model.selectedShare {
-            HStack(spacing: 0) {
-                VStack(spacing: 0) {
-                    ShareSidebar(
-                        rows: model.items.map { share in
-                            ShareSidebar.Row(
-                                id: share.id, name: share.label, host: share.target.host,
-                                symbol: model.statusIcon(share), connected: model.stage(share) == .online)
-                        }, selection: selected.id, dragURL: model.authorizedDragURL
-                    ) { model.selection = $0 }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    Divider()
-                    HStack {
-                        Button {
-                            model.edit()
-                        } label: {
-                            Image(systemName: "plus")
-                        }.help(String(localized: "Freigabe hinzufügen"))
-                        Button {
-                            remove = selected
-                        } label: {
-                            Image(systemName: "minus")
-                        }.help(String(localized: "Freigabe entfernen")).disabled(model.isSaving || model.readOnly)
-                        Spacer()
-                        Button {
-                            model.refresh(resume: true)
-                        } label: {
-                            Image(systemName: "arrow.clockwise")
-                        }.help(String(localized: "Status prüfen"))
-                    }.buttonStyle(.borderless).padding(12)
-                }.frame(width: 218).background(Color(nsColor: .controlBackgroundColor))
-                Divider()
-                details(selected)
-            }
+            details(selected)
         }
     }
     func details(_ s: Share) -> some View {
         Form {
             Section {
                 HStack {
-                    Label(s.label, systemImage: "externaldrive.connected.to.line.below").font(.headline)
+                    ServerIcon(image: model.icons.image(for: s.target.server),
+                        fallback: "externaldrive.connected.to.line.below")
+                    Text(s.label).font(.headline)
                     Spacer()
                     Button(String(localized: "Bearbeiten …")) { model.edit(s) }
                 }
@@ -506,23 +568,16 @@ struct SharesView: View {
                 }
             }
             Section(String(localized: "Automatik")) {
-                Toggle(
-                    String(localized: "Bei App-Start verbinden"),
-                    isOn: Binding(
+                ConnectionSwitches(
+                    onStart: Binding(
                         get: { model.lookup(s.id)?.onStart ?? false },
                         set: { model.setAutomation(s.id, onStart: $0) }
-                    )
-                )
-                .toggleStyle(.switch)
-                .disabled(model.readOnly || model.isSaving)
-                Toggle(
-                    String(localized: "Nach Abbruch erneut verbinden"),
-                    isOn: Binding(
+                    ),
+                    reconnect: Binding(
                         get: { model.lookup(s.id)?.reconnect ?? false },
                         set: { model.setAutomation(s.id, reconnect: $0) }
                     )
                 )
-                .toggleStyle(.switch)
                 .disabled(model.readOnly || model.isSaving)
                 if model.config.suspended { Text(String(localized: "Automatik für alle Freigaben pausiert.")) }
                 if model.config.paused.contains(s.id) {

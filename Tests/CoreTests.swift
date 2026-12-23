@@ -76,3 +76,34 @@ import Testing
         #expect(saved["folders"] == nil && saved["preferred"] == nil)
     }
 }
+
+@Suite struct BonjourTests {
+    @Test func finderRoundTrip() throws {
+        let target = try Target.parse("studio-2.local/Team%20%23")
+        let route = BonjourRoute(name: "Büro Mac", server: target.server)
+        let url = try #require(route.url(for: target))
+        #expect(url.absoluteString == "smb://B%C3%BCro%20Mac._smb._tcp.local/Team%20%23")
+        for dot in ["", "."] {
+            let raw = try #require(Volumes.parse("//user@B%C3%BCro%20Mac._smb._tcp.local" + dot + "/Team%20%23",
+                path: "/Volumes/Team #"))
+            #expect(raw.resolved(using: [:]) == nil)
+            let disk = try #require(raw.resolved(using: [route.name: target.server]))
+            #expect(disk.target == target)
+            #expect(disk.finderURL == url)
+            #expect(disk.user == "user")
+            #expect(disk.sameSource(as: raw))
+            #expect(!disk.sameSource(as: Volume(path: disk.path, target: target, user: "user")))
+        }
+    }
+
+    @Test func serverBinding() throws {
+        let target = try Target.parse("studio.local/Test")
+        #expect(BonjourRoute(name: "Studio", server: "smb://other.local").url(for: target) == nil)
+        for name in ["", "other@host", "a/b", "test:123", "%20", "a?b"] {
+            #expect(BonjourRoute(name: name, server: target.server).url(for: target) == nil)
+        }
+        let plain = try #require(Volumes.parse("//user@studio.local/Test", path: "/Volumes/Test"))
+        #expect(plain.resolved(using: [:]) == plain)
+        #expect(plain.finderURL == target.url)
+    }
+}

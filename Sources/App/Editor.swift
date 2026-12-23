@@ -6,10 +6,73 @@ private enum Login: Hashable {
     case replace(UUID)
 }
 private enum Page { case browse, configure, shares }
+private struct SheetHeight: NSViewRepresentable {
+    let height: CGFloat
+    let reduceMotion: Bool
+
+    final class Coordinator {
+        var requestedHeight: CGFloat?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeNSView(context: Context) -> NSView { NSView() }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        guard let window = view.window, window.sheetParent != nil,
+            let content = window.contentView, context.coordinator.requestedHeight != height else { return }
+        context.coordinator.requestedHeight = height
+        let delta = height - content.bounds.height
+        guard abs(delta) >= 0.5 else { return }
+        var target = window.frame
+        target.origin.y -= delta
+        target.size.height += delta
+        if reduceMotion {
+            window.setFrame(target, display: true)
+        } else {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.24
+                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                window.animator().setFrame(target, display: true)
+            }
+        }
+    }
+}
+
+struct ServerIcon: View {
+    let image: NSImage?
+    var fallback = "server.rack"
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(nsImage: image).renderingMode(.original).resizable().scaledToFit()
+            } else {
+                Image(systemName: fallback).font(.title2)
+            }
+        }
+        .frame(width: 30, height: 30)
+        .accessibilityHidden(true)
+    }
+}
+
+struct ConnectionSwitches: View {
+    @Binding var onStart: Bool
+    @Binding var reconnect: Bool
+
+    var body: some View {
+        Group {
+            Toggle(String(localized: "Bei App-Start verbinden"), isOn: $onStart)
+            Toggle(String(localized: "Nach Abbruch erneut verbinden"), isOn: $reconnect)
+        }
+        .toggleStyle(.switch)
+    }
+}
+
 struct Editor: View {
     let model: Coordinator
     let original: Share?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var discovery: Discovery { model.discovery }
     @State private var page = Page.browse
     @State private var address = ""
@@ -70,6 +133,17 @@ struct Editor: View {
         default: return true
         }
     }
+    private var showsConnectionOptions: Bool {
+        original == nil && available.contains { !initial.contains($0.key) }
+    }
+
+    private var sheetHeight: CGFloat {
+        guard page == .shares else { return 568 }
+        // Leave the native form scrollable for servers with many shares.
+        let base: CGFloat = showsConnectionOptions ? 316 : 186
+        return min(568, max(320, base + CGFloat(available.count) * 38))
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
@@ -87,11 +161,15 @@ struct Editor: View {
                 if busy { ProgressView().controlSize(.small) }
             }.padding(.horizontal, 22).padding(.vertical, 17)
             Divider()
-            switch page {
-            case .browse: browse
-            case .configure: configuration
-            case .shares: shareList
+            ZStack {
+                switch page {
+                case .browse: browse.transition(.opacity)
+                case .configure: configuration.transition(.opacity)
+                case .shares: shareList.transition(.opacity)
+                }
             }
+            .clipped()
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: page)
             if !error.isEmpty {
                 Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).padding(
                     .horizontal
@@ -100,7 +178,11 @@ struct Editor: View {
             if !note.isEmpty { Text(note).foregroundStyle(.secondary).padding(.horizontal).padding(.bottom, 8) }
             Divider()
             footer.padding(16)
-        }.frame(width: 590, height: 568)
+        }
+            .frame(width: 590)
+            .frame(minHeight: 320, idealHeight: 568, maxHeight: 568)
+            .background(SheetHeight(height: sheetHeight, reduceMotion: reduceMotion))
+            .presentationSizing(.fitted)
             .interactiveDismissDisabled()
             .onAppear {
                 if let original {
@@ -183,18 +265,14 @@ struct Editor: View {
                                 if model.items.contains(where: { $0.target.key == v.target.key }) {
                                     Text(String(localized: "Eingerichtet")).foregroundStyle(.secondary)
                                 }
-                            }.contentShape(Rectangle()).tag(v.id).onTapGesture(count: 2) { choose(v.id) }
+                            }.contentShape(Rectangle()).tag(v.id)
                         }
                     }
                 }
                 Section(String(localized: "Im Netzwerk")) {
                     ForEach(devices) { d in
                         HStack {
-                            if let image = d.icon {
-                                Image(nsImage: image).resizable().scaledToFit().frame(width: 30, height: 30)
-                            } else {
-                                Image(systemName: "server.rack").font(.title2).frame(width: 30)
-                            }
+                            ServerIcon(image: d.icon)
                             VStack(alignment: .leading) {
                                 Text(d.name)
                                 Text(d.server ?? String(localized: "Adresse wird aufgelöst …")).font(.caption)
@@ -202,7 +280,7 @@ struct Editor: View {
                                         .secondary)
                             }
                             Spacer()
-                        }.contentShape(Rectangle()).tag(d.id).onTapGesture(count: 2) { choose(d.id) }
+                        }.contentShape(Rectangle()).tag(d.id)
                     }
                     if discovery.denied {
                         NetworkAccessHelp()
@@ -222,7 +300,15 @@ struct Editor: View {
                         }
                     }
                 }
-            }.listStyle(.inset)
+            }
+            .listStyle(.inset)
+            .scrollContentBackground(.hidden)
+            // Let the list select on mouse-down without waiting for a second click.
+            .contextMenu(forSelectionType: String.self) { _ in
+                EmptyView()
+            } primaryAction: { ids in
+                if let id = ids.first { choose(id) }
+            }
             HStack {
                 Spacer()
                 Button {
@@ -284,53 +370,57 @@ struct Editor: View {
                 }
             }
             if !selecting && original == nil {
-                Section {
-                    Toggle(String(localized: "Bei App-Start verbinden"), isOn: $auto)
-                    Toggle(String(localized: "Nach Abbruch erneut verbinden"), isOn: $reconnect)
-                }
+                connectionSection
             }
         }.formStyle(.grouped).disabled(busy)
     }
+    private var connectionSection: some View {
+        Section(String(localized: "Automatik")) {
+            ConnectionSwitches(onStart: $auto, reconnect: $reconnect)
+        }
+    }
+
     var shareList: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label(target?.url.absoluteString.removingPercentEncoding ?? address, systemImage: "server.rack")
-                .font(.headline).lineLimit(1).truncationMode(.middle).textSelection(.enabled).padding(
-                    .horizontal, 20)
-            List(available, id: \.key) { item in
-                let existing = model.items.first { $0.target.key == item.key }
-                Toggle(
-                    isOn: Binding(
-                        get: { chosen.contains(item.key) },
-                        set: { enabled in
-                            if enabled { chosen.insert(item.key) } else { chosen.remove(item.key) }
+        Form {
+            Section {
+                ForEach(available, id: \.key) { item in
+                    let existing = model.items.first { $0.target.key == item.key }
+                    Toggle(
+                        isOn: Binding(
+                            get: { chosen.contains(item.key) },
+                            set: { enabled in
+                                if enabled { chosen.insert(item.key) } else { chosen.remove(item.key) }
+                            }
+                        )
+                    ) {
+                        HStack {
+                            Label(item.share, systemImage: "folder.fill").lineLimit(1)
+                            Spacer()
+                            if let existing {
+                                Text(
+                                    model.mounted(existing) != nil
+                                        ? String(localized: "Verbunden") : String(localized: "Eingerichtet")
+                                )
+                                .font(.caption).foregroundStyle(.secondary)
+                            }
                         }
-                    )
-                ) {
-                    HStack {
-                        Label(item.share, systemImage: "folder.fill").lineLimit(1)
-                        Spacer()
-                        if let existing {
-                            Text(
-                                model.mounted(existing) != nil
-                                    ? String(localized: "Verbunden") : String(localized: "Eingerichtet")
-                            )
-                            .font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                }.toggleStyle(.checkbox)
-                    .disabled(existing != nil && original == nil)
-                    .padding(.vertical, 4)
-            }.listStyle(.inset)
-            if original == nil
-                && available.contains(where: { item in !model.items.contains { $0.target.key == item.key } })
-            {
-                Divider()
-                VStack(alignment: .leading, spacing: 8) {
-                    Toggle(String(localized: "Bei App-Start verbinden"), isOn: $auto)
-                    Toggle(String(localized: "Nach Abbruch erneut verbinden"), isOn: $reconnect)
-                }.padding(.horizontal, 20)
+                    }.toggleStyle(.checkbox)
+                        .disabled(existing != nil && original == nil)
+                }
+            } header: {
+                HStack(spacing: 8) {
+                    ServerIcon(image: model.icons.image(for: server))
+                    Text(server).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                }
+                .task(id: server) { await model.icons.lookup([server]) }
             }
-        }.padding(.vertical, 14).disabled(busy)
+            if showsConnectionOptions {
+                connectionSection
+            }
+        }
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        .disabled(busy)
     }
 
     func listShares() {
@@ -438,6 +528,10 @@ struct Editor: View {
         }
     }
     func manual(_ raw: String) {
+        if let server = try? Target.parse(raw).server,
+            let device = discovery.devices.first(where: { $0.server == server && $0.model != nil }) {
+            model.icons.remember(device)
+        }
         address = raw
         page = .configure
         discovery.stop()
@@ -492,16 +586,16 @@ struct Editor: View {
                 try model.reserve(t.server)
                 defer { model.release(t.server) }
                 let info = try await credentials()
-                let before = await Task.detached { Volumes.snapshot() }.value
+                let before = await model.scan()
                 if before.contains(where: { $0.target.key == t.key }) {
                     model.refresh()
                     note = String(
                         localized: "Bereits verbunden. Das Passwort konnte nicht gesondert geprüft werden.")
                     return
                 }
-                let paths = try await Mount().run(t, secret: info)
+                let paths = try await model.routes.mount(t, secret: info)
                 try Task.checkCancellation()
-                let after = await Task.detached { Volumes.snapshot() }.value
+                let after = await model.scan()
                 let matches = after.filter {
                     paths.contains($0.path) && $0.target.server == t.server
                         && t.key == $0.target.key

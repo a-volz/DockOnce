@@ -29,6 +29,31 @@
                 guard !c.needsInitialLoginRegistration(defaults) else { throw Issue.configuration }
             }
             print("PASS one-time login default, opt-out and approval states")
+            var device = Device(name: "Studio", domain: "local.", index: 0)
+            guard device.icon == nil else { throw Issue.configuration }
+            for code in ["iMac19,1", "Macmini9,1", "Mac14,3", "MacBookAir10,1"] {
+                device.model = code
+                guard device.icon != nil, device.modelType != nil else { throw Issue.configuration }
+            }
+            device.model = String(repeating: "x", count: 100)
+            guard device.modelType == nil, device.icon == nil else { throw Issue.configuration }
+            print("PASS Bonjour system icons and unknown device fallback")
+            let icons = DeviceIcons(defaults: defaults)
+            let share = Share(target: try Target.parse("studio.local/Photos"), name: "", account: nil)
+            device.server = share.target.server
+            device.model = "Mac14,3"
+            icons.remember(device)
+            guard icons.image(for: share.target.server) != nil,
+                icons.image(for: "smb://other.local") == nil else { throw Issue.configuration }
+            icons.configure([share])
+            let reopened = DeviceIcons(defaults: defaults)
+            reopened.configure([share])
+            guard reopened.code(for: share.target.server) == device.model else { throw Issue.configuration }
+            reopened.configure([])
+            let removed = DeviceIcons(defaults: defaults)
+            removed.configure([share])
+            guard removed.image(for: share.target.server) == nil else { throw Issue.configuration }
+            print("PASS device icons across selection, restart and removal")
             let discovery = c.discovery
             guard !discovery.denied else { throw Issue.configuration }
             discovery.recordAccess(.posix(.EPERM))
@@ -144,6 +169,53 @@
             guard Coordinator.matchesRoot(folder, folder), !Coordinator.matchesRoot(temp, folder),
                 !Coordinator.matchesRoot(source.target.url, folder) else { throw Issue.configuration }
             let disk = Volume(path: folder.path, target: source.target, user: nil)
+            let screens = [NSRect(x: 0, y: 0, width: 1440, height: 900),
+                NSRect(x: -1920, y: 120, width: 1920, height: 1080),
+                NSRect(x: 1440, y: -300, width: 1440, height: 900)]
+            guard Lifecycle.menuAnchor(NSPoint(x: -1850, y: 1192), offset: 10, width: 32,
+                barHeight: 24, screens: screens) == NSPoint(x: -1860, y: 1176),
+                Lifecycle.menuAnchor(NSPoint(x: 1816, y: 588), offset: -500, width: 32,
+                barHeight: 24, screens: screens) == NSPoint(x: 1800, y: 576)
+            else { throw Issue.configuration }
+            print("PASS menu placement on offset displays")
+
+            let monitor = Coordinator(store: Store(temp.appending(path: "alerts.json")), snapshot: { [] })
+            var sample = source
+            sample.reconnect = false
+            monitor.config.items = [sample]
+            monitor.online = true
+            var sent = [UUID]()
+            var cleared = [UUID]()
+            monitor.alerts = ConnectionAlerts(delay: .milliseconds(25),
+                send: { sent.append($0.id) }, clear: { cleared.append($0) })
+            func report(_ mounted: Bool) {
+                monitor.volumes = mounted ? [disk] : []
+                monitor.reconcile(sample, wake: false)
+            }
+            report(false)
+            try await Task.sleep(for: .milliseconds(60))
+            report(true)
+            report(false)
+            report(true)
+            try await Task.sleep(for: .milliseconds(60))
+            guard sent.isEmpty else { throw Issue.configuration }
+            report(false)
+            try await until { sent.count == 1 }
+            for _ in 0..<50 { report(false) }
+            try await Task.sleep(for: .milliseconds(60))
+            guard sent == [sample.id] else { throw Issue.configuration }
+            report(true)
+            guard cleared == [sample.id] else { throw Issue.configuration }
+            monitor.online = false
+            report(true)
+            try await until { sent.count == 2 }
+            monitor.online = true
+            report(true)
+            monitor.pause(sample)
+            try await Task.sleep(for: .milliseconds(60))
+            guard sent.count == 2, cleared.count == 2 else { throw Issue.configuration }
+            monitor.stop()
+            print("PASS connection loss, transient outages, deduplication, recovery and manual pause")
             let sidebar = Coordinator(store: Store(temp.appending(path: "sidebar.json")), snapshot: { [disk] })
             sidebar.config.items = [source] + additional
             guard sidebar.selection == source.id else { throw Issue.configuration }
