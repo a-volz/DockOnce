@@ -35,6 +35,15 @@ static int32_t failure(struct smb2_context *ctx, int fallback) {
     }
 }
 
+static void configureAccount(struct smb2_context *ctx, NSString *user, NSString *domain, NSString *password) {
+    // NULL lets libsmb2 use the NTLM challenge target. An empty string overrides it.
+    // Keep explicit domains, guest behavior and the Mac IAKERB negotiation intact.
+    smb2_set_domain(ctx, user ? domain.UTF8String : "");
+    smb2_set_workstation(ctx, user ? "DOCKONCE" : "");
+    smb2_set_user(ctx, user ? user.UTF8String : "guest");
+    smb2_set_password(ctx, password ? password.UTF8String : "");
+}
+
 @interface DOShares ()
 @property(atomic) BOOL cancelled;
 @end
@@ -95,10 +104,7 @@ static int32_t failure(struct smb2_context *ctx, int fallback) {
     // A failed login must never trigger a second attempt with another method.
     smb2_set_authentication(ctx, SMB2_SEC_UNDEFINED);
     smb2_set_encryption_mode(ctx, SMB2_ENCRYPTION_MODE_PREFERRED);
-    smb2_set_domain(ctx, domain ? domain.UTF8String : "");
-    smb2_set_workstation(ctx, "");
-    smb2_set_user(ctx, user ? user.UTF8String : "guest");
-    smb2_set_password(ctx, password ? password.UTF8String : "");
+    configureAccount(ctx, user, domain, password);
 
     Result connection = {0}, listing = {0};
     NSMutableArray *names = [NSMutableArray array];
@@ -123,6 +129,7 @@ static int32_t failure(struct smb2_context *ctx, int fallback) {
         }
         if (reply) smb2_free_data(ctx, reply);
     }
+    _serverStatus = status ? (uint32_t)smb2_get_nterror(ctx) : 0;
     smb2_destroy_context(ctx);
     _names = names.copy;
     return self.cancelled ? ECANCELED : status;

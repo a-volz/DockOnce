@@ -2,6 +2,14 @@ import Foundation
 
 // DOShares serializes cancellation and session teardown. Only the worker reads names.
 final class ShareListing: @unchecked Sendable {
+    struct LoginFailure: LocalizedError {
+        let status: UInt32
+        var errorDescription: String? {
+            String(localized: "Server hat die Anmeldung abgelehnt. Konto und Domäne prüfen.")
+                + String(format: " (SMB 0x%08X)", status)
+        }
+    }
+
     private let request = DOShares()
     static func targets(_ names: [String], on server: Target) -> [Target] {
         var seen = Set<String>()
@@ -36,6 +44,9 @@ final class ShareListing: @unchecked Sendable {
             username: user, domain: domain, password: secret?.password)
         if status == ECANCELED {
             throw Issue.timeout
+        }
+        if status == EAUTH, request.serverStatus != 0 {
+            throw LoginFailure(status: request.serverStatus)
         }
         guard status == 0 else { throw Issue.from(status) }
         return request.names

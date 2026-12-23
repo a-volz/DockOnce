@@ -1,6 +1,23 @@
 {
   "sourceLanguage": "de",
   "strings": {
+    "Server hat die Anmeldung abgelehnt. Konto und Domäne prüfen.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server hat die Anmeldung abgelehnt. Konto und Domäne prüfen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server rejected sign-in. Check the account and domain."
+          }
+        }
+      }
+    },
     "Verbindung unterbrochen": {
       "extractionState": "manual",
       "localizations": {
